@@ -22,7 +22,6 @@ internal object InstallerKeys {
     const val SELECTED_UNINSTALLER_PACKAGE = "installer_selected_uninstaller_package"
     const val INTERCEPT_SESSION_INSTALL = "installer_intercept_session_install"
     const val FIX_PERMISSIONS = "installer_fix_permissions"
-    const val BYPASS_COLOROS_ADB_INTERCEPT = "installer_bypass_coloros_adb_intercept"
     const val ENABLE_DEBUG_LOG = "installer_enable_debug_log"
 }
 
@@ -34,7 +33,6 @@ internal data class InstallerSettings(
     val selectedUninstallerPackage: String? = null,
     val interceptSessionInstall: Boolean = false,
     val fixPermissions: Boolean = false,
-    val bypassColorosAdbIntercept: Boolean = false,
     val enableDebugLog: Boolean = true,
 ) {
     /**
@@ -58,7 +56,6 @@ internal fun readInstallerSettings(p: SharedPreferences): InstallerSettings = ru
             ?.takeIf { it.isNotBlank() },
         interceptSessionInstall = p.getBoolean(InstallerKeys.INTERCEPT_SESSION_INSTALL, false),
         fixPermissions = p.getBoolean(InstallerKeys.FIX_PERMISSIONS, false),
-        bypassColorosAdbIntercept = p.getBoolean(InstallerKeys.BYPASS_COLOROS_ADB_INTERCEPT, false),
         enableDebugLog = p.getBoolean(InstallerKeys.ENABLE_DEBUG_LOG, true),
     )
 }.getOrDefault(InstallerSettings())
@@ -107,7 +104,6 @@ internal class InstallerSettingsStore(private val local: SharedPreferences) {
         bool(InstallerKeys.FOLLOW_UNINSTALL_WITH_INSTALLER, true)
         bool(InstallerKeys.INTERCEPT_SESSION_INSTALL, false)
         bool(InstallerKeys.FIX_PERMISSIONS, false)
-        bool(InstallerKeys.BYPASS_COLOROS_ADB_INTERCEPT, false)
         bool(InstallerKeys.ENABLE_DEBUG_LOG, true)
     }
 
@@ -135,7 +131,6 @@ internal class InstallerSettingsStore(private val local: SharedPreferences) {
         }
         editor.putBoolean(InstallerKeys.INTERCEPT_SESSION_INSTALL, value.interceptSessionInstall)
         editor.putBoolean(InstallerKeys.FIX_PERMISSIONS, value.fixPermissions)
-        editor.putBoolean(InstallerKeys.BYPASS_COLOROS_ADB_INTERCEPT, value.bypassColorosAdbIntercept)
         editor.putBoolean(InstallerKeys.ENABLE_DEBUG_LOG, value.enableDebugLog)
         editor.apply()
     }
@@ -154,6 +149,5 @@ internal fun completeInstallerPreset(values: JSONObject) {
     putIfMissing(InstallerKeys.SELECTED_UNINSTALLER_PACKAGE, "string", "")
     putIfMissing(InstallerKeys.INTERCEPT_SESSION_INSTALL, "boolean", false)
     putIfMissing(InstallerKeys.FIX_PERMISSIONS, "boolean", false)
-    putIfMissing(InstallerKeys.BYPASS_COLOROS_ADB_INTERCEPT, "boolean", false)
     putIfMissing(InstallerKeys.ENABLE_DEBUG_LOG, "boolean", true)
 }

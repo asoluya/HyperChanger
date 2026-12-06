@@ -291,17 +291,6 @@ internal fun InstallerPage(back: () -> Unit) {
                     item {
                         Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp) {
                             SwitchPreference(
-                                title = tr("绕过 ColorOS ADB 拦截", "绕过 ColorOS ADB 拦截"),
-                                summary = tr(
-                                    "绕过 Oplus/ColorOS 将 adb install 重定向到默认安装器",
-                                    "绕过 Oplus/ColorOS 将 adb install 重定向到默认安装器",
-                                ),
-                                checked = settings.bypassColorosAdbIntercept,
-                                onCheckedChange = { value ->
-                                    update { it.copy(bypassColorosAdbIntercept = value) }
-                                },
-                            )
-                            SwitchPreference(
                                 title = tr("启用日志", "启用日志"),
                                 summary = tr("开启调试日志输出", "开启调试日志输出"),
                                 checked = settings.enableDebugLog,

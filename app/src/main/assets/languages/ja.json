@@ -29,8 +29,6 @@
     "拦截 CONFIRM_INSTALL 请求": "CONFIRM_INSTALL リクエストを傍受",
     "修复权限": "権限の修復",
     "在 Android 14+ 上强制通过会话路径权限检查": "Android 14+ でセッションパスの権限チェックを強制的に通過させます",
-    "绕过 ColorOS ADB 拦截": "ColorOS の ADB 傍受をバイパス",
-    "绕过 Oplus/ColorOS 将 adb install 重定向到默认安装器": "Oplus/ColorOS が adb install をデフォルトインストーラへリダイレクトするのをバイパスします",
     "启用日志": "ログを有効化",
     "开启调试日志输出": "デバッグログ出力を有効にします",
     "使用说明": "使い方",

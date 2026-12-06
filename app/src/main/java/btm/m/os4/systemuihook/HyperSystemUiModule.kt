@@ -1059,9 +1059,9 @@ class HyperSystemUiModule : XposedModule() {
     }
 
     // ---- Installer redirect (ported from InxLocker, GPL-3.0) -------------------------
-    // InxLocker's system-server hooks: ActivityStarter intent redirection, the
-    // PackageInstallerSession permission fix (Android 14+) and the ColorOS ADB intercept
-    // bypass. Settings are read live from the remote preferences on every call, like the
+    // InxLocker's system-server hooks: ActivityStarter intent redirection and the
+    // PackageInstallerSession permission fix (Android 14+). Settings are read live
+    // from the remote preferences on every call, like the
     // original's PrefsProvider cache. The shared intent decision/mutation logic lives in
     // installer/InstallerRedirect.kt and is also used by the app-process hooks.
 
@@ -1070,7 +1070,6 @@ class HyperSystemUiModule : XposedModule() {
     private fun installInstallerFrameworkHooks(loader: ClassLoader, prefs: SharedPreferences) {
         installInstallerActivityStarterHook(loader, prefs)
         installInstallerSessionHooks(loader, prefs)
-        installInstallerColorOsBypassHooks(loader, prefs)
     }
 
     private fun installerDebugLogger(prefs: SharedPreferences, source: String): (String) -> Unit {
@@ -1231,37 +1230,6 @@ class HyperSystemUiModule : XposedModule() {
                 }
         }.onFailure { error ->
             HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ContextImpl.checkCallingOrSelfPermission", error)
-        }
-    }
-
-    private fun installInstallerColorOsBypassHooks(loader: ClassLoader, prefs: SharedPreferences) {
-        val targetClass = runCatching {
-            loader.loadClass("com.android.server.pm.OplusPackageInstallInterceptManager")
-        }.getOrNull() ?: return
-        val methodNames = listOf(
-            "handleForAdbSessionInstaller",
-            "allowInterceptAdbInstallInInstallStage",
-            "allowInterceptSilentInstallerInStallStage",
-        )
-        for (methodName in methodNames) {
-            runCatching {
-                val method = targetClass.declaredMethods.firstOrNull {
-                    it.name == methodName &&
-                        it.returnType == Boolean::class.javaPrimitiveType
-                } ?: return@runCatching
-                hook(method)
-                    .setExceptionMode(ExceptionMode.PROTECTIVE)
-                    .setId("hyperchanger:installer:coloros_bypass_$methodName")
-                    .intercept { chain ->
-                        if (readInstallerSettings(prefs).bypassColorosAdbIntercept) {
-                            false
-                        } else {
-                            chain.proceed()
-                        }
-                    }
-            }.onFailure { error ->
-                HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ColorOS $methodName", error)
-            }
         }
     }
 
