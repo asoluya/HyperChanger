@@ -7,6 +7,7 @@ import btm.m.os4.systemuihook.joyose.JoyoseSettings
 import btm.m.os4.systemuihook.joyose.JoyoseSettingsStore
 import btm.m.os4.systemuihook.privacy.PrivacyGuardPage
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherPage
+import btm.m.os4.systemuihook.framework.CorePatchPage
 import btm.m.os4.systemuihook.newnotificationcenter.IosNotificationCenterSettingsStore
 import btm.m.os4.systemuihook.newnotificationcenter.IosNotificationExpansionSettingsStore
 import btm.m.os4.systemuihook.newnotificationcenter.IosNotificationRefractionSettingsStore
@@ -372,7 +373,7 @@ private enum class PageId {
     CAMERA, CAMERA_PALETTE,
     SYSTEM_UPDATE, SYSTEM_UPDATE_APPEARANCE, SYSTEM_UPDATE_CONTROL, SYSTEM_UPDATE_SPOOF, SYSTEM_UPDATE_UI,
     SYSTEM_SETTINGS, SETTINGS_SOUND, SETTINGS_APP, SETTINGS_GOOGLE, SETTINGS_ENTRIES, SETTINGS_DEVICE_INFO,
-    SYSTEM_FRAMEWORK, FRAMEWORK_FREEFORM, FRAMEWORK_VOLUME, FRAMEWORK_FEATURES, FRAMEWORK_SCREENSHOT,
+    SYSTEM_FRAMEWORK, FRAMEWORK_FREEFORM, FRAMEWORK_VOLUME, FRAMEWORK_FEATURES, FRAMEWORK_SCREENSHOT, FRAMEWORK_CORE_PATCH,
     DEVICE_PROFILE,
     DEVICE_PROFILE_PRESETS, DEVICE_PROFILE_CLOUD_PRESETS, CUSTOM_DEPTH_WALLPAPER, LOCKSCREEN_CLOCK_FONT_LIBRARY,
     SETTINGS_FLOATING_SEARCH_PARAMETERS, SETTINGS_APPEARANCE_HOME, SETTINGS_APPEARANCE_DEVICE, SETTINGS_ENTRY_LABELS, SETTINGS_ENTRY_ICONS, SETTINGS_ENTRY_APPEARANCE, THEME_AND_COLOR, TUTORIAL_DEVICE_CARD, ABOUT, LICENSE, LANGUAGE, DONATE, OPEN, CONTRIBUTORS,
@@ -485,7 +486,8 @@ private fun categoryIconResource(page: PageId?): Int? = when (page) {
     PageId.FRAMEWORK_FREEFORM,
     PageId.FRAMEWORK_VOLUME,
     PageId.FRAMEWORK_FEATURES,
-    PageId.FRAMEWORK_SCREENSHOT -> R.drawable.hc_home_framework
+    PageId.FRAMEWORK_SCREENSHOT,
+    PageId.FRAMEWORK_CORE_PATCH -> R.drawable.hc_home_framework
     PageId.SUPER_XIAOAI,
     PageId.SUPER_XIAOAI_ASSISTANT,
     PageId.SUPER_XIAOAI_IME -> R.drawable.hc_home_xiaoai
@@ -993,6 +995,7 @@ private fun categorySearchKeywords(page: PageId?): String = when (page) {
     PageId.APP_NAVIGATION -> "应用 底部导航 底栏 标签栏 liquid glass bottom navigation tab bar"
     PageId.ENVIRONMENT_DETECTION -> "环境检测 root lsposed xposed bootloader environment detection"
     PageId.SECURITY_CENTER_OTHER -> "手机管家 安全中心 security center securitycenter usb sim 晕车 倒计时"
+    PageId.FRAMEWORK_CORE_PATCH -> "包管理服务 核心破解 签名 降级 corepatch core patch signature downgrade"
     PageId.CLOUD_CONTROL -> "云控 cloud control"
     PageId.PRIVACY_GUARD -> "预装 隐私 拦截 privacy guard"
     PageId.OTHER -> "其他 截屏 截图 录屏 屏幕录制 健康 互传 screenshot screen recorder health airdrop"
@@ -5197,6 +5200,10 @@ private fun FrameworkPage(
                     title = tr("截图", "截图"),
                     onClick = { openPage(PageId.FRAMEWORK_SCREENSHOT) },
                 )
+                SharedViewArrowPreference(
+                    title = tr("包管理服务", "包管理服务"),
+                    onClick = { openPage(PageId.FRAMEWORK_CORE_PATCH) },
+                )
             }
         }
     }
@@ -6927,6 +6934,7 @@ private fun Detail(
         PageId.FRAMEWORK_VOLUME,
         PageId.FRAMEWORK_FEATURES,
         PageId.FRAMEWORK_SCREENSHOT -> FrameworkSectionPage(page, back)
+        PageId.FRAMEWORK_CORE_PATCH -> CorePatchPage(back)
         PageId.SETTINGS_FLOATING_SEARCH_PARAMETERS -> SettingsFloatingSearchPage(back)
         PageId.SYSTEM_SETTINGS -> SystemSettings(openPage, back)
         PageId.SETTINGS_SOUND,
