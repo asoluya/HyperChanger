@@ -6,6 +6,7 @@ import btm.m.os4.systemuihook.trustservice.KEY_TRUSTSERVICE_DIAGNOSTICS
 import btm.m.os4.systemuihook.trustservice.TrustServiceDiagnostics
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOTED_DIAGNOSTICS
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
+import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterRootDiagnostics
 
 import android.content.Context
@@ -1080,6 +1081,9 @@ class HyperSystemUiModule : XposedModule() {
             if (preferences.isEnvironmentDetectionEnabled() && preferences.getBoolean(KEY_SECURITYCENTER_ROOT_DIAGNOSTICS, false)) {
                 SecurityCenterRootDiagnostics.inspectRootCheck(this, param)
             }
+            runCatching {
+                SecurityCenterOtherHooks(this).install(param, preferences)
+            }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install Security Center other hooks", error) }
             return
         }
         if (param.packageName == "com.android.systemui") {
