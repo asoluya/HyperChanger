@@ -1073,11 +1073,7 @@ class HyperSystemUiModule : XposedModule() {
     }
 
     private fun installerDebugLogger(prefs: SharedPreferences, source: String): (String) -> Unit {
-        return if (readInstallerSettings(prefs).enableDebugLog) {
-            { message -> HookModuleLogger.log(this, Log.INFO, TAG, "$source: $message") }
-        } else {
-            {}
-        }
+        return {}
     }
 
     private fun handleInstallerIntent(

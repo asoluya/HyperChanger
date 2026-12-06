@@ -290,18 +290,6 @@ internal fun InstallerPage(back: () -> Unit) {
                     }
                     item {
                         Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp) {
-                            SwitchPreference(
-                                title = tr("启用日志", "启用日志"),
-                                summary = tr("开启调试日志输出", "开启调试日志输出"),
-                                checked = settings.enableDebugLog,
-                                onCheckedChange = { value ->
-                                    update { it.copy(enableDebugLog = value) }
-                                },
-                            )
-                        }
-                    }
-                    item {
-                        Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp) {
                             Column(
                                 modifier = Modifier.padding(20.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),

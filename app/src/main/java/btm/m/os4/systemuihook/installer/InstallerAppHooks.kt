@@ -109,11 +109,7 @@ internal class InstallerAppHooks(private val module: XposedModule) {
         val settings = readInstallerSettings(preferences)
         if (!settings.redirectConfigured) return
         if (!InstallerIntentAnalyzer.shouldRedirect(intent, settings)) return
-        val logger: (String) -> Unit = if (settings.enableDebugLog) {
-            { message -> HookModuleLogger.log(module, Log.INFO, TAG, "$source: $message") }
-        } else {
-            {}
-        }
+        val logger: (String) -> Unit = {}
         logger("Processing intent $intent")
         InstallerRedirector.redirect(intent, settings, logger)
     }

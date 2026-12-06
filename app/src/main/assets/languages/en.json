@@ -29,8 +29,6 @@
     "拦截 CONFIRM_INSTALL 请求": "Intercept CONFIRM_INSTALL requests",
     "修复权限": "Fix Permissions",
     "在 Android 14+ 上强制通过会话路径权限检查": "Force session path permission checks to pass on Android 14+",
-    "启用日志": "Enable Logging",
-    "开启调试日志输出": "Enable debug log output",
     "使用说明": "Instructions",
     "强制组件调用": "Force Component",
     "安装重定向对系统框架与已勾选作用域的应用生效：在 LSPosed 中为系统框架和需要拦截的应用勾选本模块。选择默认安装器后，系统会优先使用该应用安装 APK；长按列表中的安装器可开启强制组件调用。": "Install redirection applies to the system framework and to apps you scope this module to: scope the module to the system framework and the apps you want to intercept in LSPosed. After choosing a default installer, the system prefers that app to install APKs; long-press an installer in the list to force a specific component.",
