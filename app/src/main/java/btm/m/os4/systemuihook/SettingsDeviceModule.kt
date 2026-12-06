@@ -21,6 +21,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -31,6 +33,8 @@ import kotlin.math.roundToInt
 
 /** Hooks only Settings' presentation models; no system property is written. */
 class SettingsDeviceModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
+
     private var settingsApplicationContext: Context? = null
     private var activeWifiPassword: String? = null
     private val wifiTranslations = mutableMapOf<String, Map<String, String>>()
@@ -47,6 +51,7 @@ class SettingsDeviceModule : XposedModule() {
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (!OsCompatibility.areHooksAllowed()) return
         if (param.packageName != SETTINGS_PACKAGE) return
+        hotReloadTracker.record(param.packageName)
         settingsApplicationContext = currentApplicationContext()
         val preferences = getRemotePreferences(DEVICE_PROFILE_PREFERENCES)
         val hookPreferences = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
@@ -1686,5 +1691,14 @@ class SettingsDeviceModule : XposedModule() {
         const val DEFAULT_SCREEN_TIMEOUT = 30000L
         const val MILLIS_PER_MINUTE = 60_000L
         val ADDITIONAL_SCREEN_TIMEOUT_MINUTES = intArrayOf(15, 20, 30, 60)
+    }
+
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        param.setSavedInstanceState(hotReloadTracker.snapshot())
+        return true
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
     }
 }

@@ -9,16 +9,21 @@ import android.content.SharedPreferences
 import btm.m.os4.systemuihook.ModuleLog as Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 
 /** Hooks are constrained to the updater process so version values never escape to other apps. */
 class SystemUpdateModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
+
     private val titleBarBlurHooks by lazy { SystemUpdateTitleBarBlurHooks(this, ::hookDeoptimized) }
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (!OsCompatibility.areHooksAllowed()) return
         if (param.packageName != UPDATER_PACKAGE) return
+        hotReloadTracker.record(param.packageName)
         val preferences = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
         val spoofEnabled = preferences.getBoolean(KEY_SYSTEM_UPDATE_VERSION_SPOOF_ENABLED, false)
         val disableEnabled = preferences.getBoolean(KEY_SYSTEM_UPDATE_DISABLED, false)
@@ -224,5 +229,14 @@ class SystemUpdateModule : XposedModule() {
         private const val OS_INCREMENTAL_PROPERTY = "ro.mi.os.version.incremental"
         private const val XMS_PERSIST_PROPERTY = "persist.sys.xms.version"
         private const val XMS_INCREMENTAL_PROPERTY = "ro.mi.xms.version.incremental"
+    }
+
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        param.setSavedInstanceState(hotReloadTracker.snapshot())
+        return true
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
     }
 }

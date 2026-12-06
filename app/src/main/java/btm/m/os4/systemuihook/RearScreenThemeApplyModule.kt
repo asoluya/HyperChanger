@@ -5,6 +5,8 @@ import btm.m.os4.systemuihook.ModuleLog as Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedInterface.Invoker
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -12,12 +14,15 @@ import java.lang.reflect.Modifier
 
 /** Restores real rights acquisition for rear-screen resources only. */
 class RearScreenThemeApplyModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
+
     private val checkingRearScreenRights = ThreadLocal<Boolean>()
     private var installed = false
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (param.packageName != PACKAGE || !OsCompatibility.areHooksAllowed() || installed) return
+        hotReloadTracker.record(param.packageName)
         val prefs = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
         if (!prefs.isRearScreenThemeApplyFixEnabled()) return
 
@@ -87,5 +92,14 @@ class RearScreenThemeApplyModule : XposedModule() {
     private companion object {
         const val PACKAGE = "com.android.thememanager"
         const val TAG = "HyperChangerRearThemeApply"
+    }
+
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        param.setSavedInstanceState(hotReloadTracker.snapshot())
+        return true
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
     }
 }

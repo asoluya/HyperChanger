@@ -5,16 +5,21 @@ import android.content.SharedPreferences
 import btm.m.os4.systemuihook.ModuleLog as Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.reflect.Modifier
 
 /** Changes the add-capacity gate, leaving DRM, NFC resources and list persistence intact. */
 class RearScreenWallpaperLimitModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
+
     private var installed = false
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (param.packageName != PACKAGE || !OsCompatibility.areHooksAllowed() || installed) return
+        hotReloadTracker.record(param.packageName)
         val prefs = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
         if (!prefs.readRearScreenWallpaperLimitSettings().enabled) return
         val loader = param.defaultClassLoader
@@ -73,5 +78,14 @@ class RearScreenWallpaperLimitModule : XposedModule() {
     private companion object {
         const val PACKAGE = "com.android.thememanager"
         const val TAG = "HyperChangerRearWallpaper"
+    }
+
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        param.setSavedInstanceState(hotReloadTracker.snapshot())
+        return true
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
     }
 }

@@ -8,6 +8,8 @@ import android.os.Environment
 import btm.m.os4.systemuihook.ModuleLog as Log
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
@@ -17,9 +19,12 @@ import java.lang.reflect.Method
 
 /** Hooks the versioned Xiaomi screen recorder without linking against its classes. */
 class ScreenRecorderModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
+
     override fun onPackageLoaded(param: PackageLoadedParam) {
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (!OsCompatibility.areHooksAllowed() || param.packageName != PACKAGE) return
+        hotReloadTracker.record(param.packageName)
         val prefs = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
         runCatching {
             if (prefs.getBoolean(SCREEN_RECORDER_CONFIG, false) ||
@@ -167,5 +172,14 @@ class ScreenRecorderModule : XposedModule() {
         private const val LEGACY_CONFIG_CLASS = "b0.C0297c"
         private const val LEGACY_FRAME_METHOD = "v"
         private const val LEGACY_BIT_RATE_METHOD = "t"
+    }
+
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        param.setSavedInstanceState(hotReloadTracker.snapshot())
+        return true
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
     }
 }

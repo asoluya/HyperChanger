@@ -44,6 +44,8 @@ import java.lang.reflect.Method;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam;
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam;
 
 
 /**
@@ -741,6 +743,26 @@ public class Main extends XposedModule {
      * injected into, but the framework still reports every package loaded in those processes,
      * so the package name is checked here rather than trusted.
      */
+
+    /**
+     * This entry's legacy hooks are registered without ids (Xp.hook and friends), so
+     * they cannot be atomically replaced by a new generation, and re-running the
+     * installers would stack them. Hot reload is therefore declined: the old hooks
+     * keep working untouched and the features pick up new code on process restart.
+     * onHotReloaded is overridden as a no-op so the framework default (unhook
+     * everything the old generation installed) can never run for this entry.
+     */
+    @Override
+    public boolean onHotReloading(HotReloadingParam param) {
+        Xp.log(TAG + "hot reload declined: legacy hooks are not id-addressable");
+        return false;
+    }
+
+    @Override
+    public void onHotReloaded(HotReloadedParam param) {
+        Xp.log(TAG + "hot reload not adopted: legacy hooks stay active");
+    }
+
     @Override
     public void onPackageLoaded(PackageLoadedParam param) {
         if (!btm.m.os4.systemuihook.HookModuleSafety.enter(this, param.getPackageName())) return;

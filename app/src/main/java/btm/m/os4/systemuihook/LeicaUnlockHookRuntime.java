@@ -29,9 +29,13 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam;
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam;
 
 public class LeicaUnlockHookRuntime extends XposedModule {
     private static final String TAG = "LeicaUnlocker";
+    private final Set<String> hotReloadPackages =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Object AI_PROFILE_LOCK = new Object();
     private static final String CAMERA_CONFIG_FACTORY = "Je.e";
     private static final String LEGENDARY_VENDOR_TAG = "com.xiaomi.sessionparams.legendMode";
@@ -140,6 +144,50 @@ public class LeicaUnlockHookRuntime extends XposedModule {
         }
     }
 
+
+    @Override
+    public boolean onHotReloading(@NonNull HotReloadingParam param) {
+        param.setSavedInstanceState(new java.util.ArrayList<>(hotReloadPackages));
+        return true;
+    }
+
+    @Override
+    public void onHotReloaded(@NonNull HotReloadedParam param) {
+        // The framework does not replay onModuleLoaded for a new generation; redo the
+        // process-level init so preferences and the target-process decision are fresh.
+        try {
+            onModuleLoaded(param);
+        } catch (Throwable error) {
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.WARN, TAG,
+                    "Hot reload: module init replay failed; old hooks stay active", error);
+            return;
+        }
+        if (!targetProcess) return;
+        ClassLoader loader = HotReloadClassLoaders.INSTANCE.recover(param.getOldHookHandles());
+        if (loader == null) {
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.WARN, TAG,
+                    "Hot reload: no class loader recoverable from the old hooks; old hooks stay active");
+            return;
+        }
+        for (String pkg : HotReloadPackageTracker.Companion.packagesFrom(param.getSavedInstanceState())) {
+            ReloadedPackageParam synthetic = new ReloadedPackageParam(
+                    pkg, loader, param.getProcessName(), pkg.equals(param.getProcessName()));
+            try {
+                onPackageLoaded(synthetic);
+            } catch (Throwable error) {
+                btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.ERROR, TAG,
+                        "Hot reload: package re-install failed for " + pkg + "; its old hooks stay active", error);
+                continue;
+            }
+            try {
+                onPackageReady(synthetic);
+            } catch (Throwable error) {
+                btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.ERROR, TAG,
+                        "Hot reload: package-ready replay failed for " + pkg + "; its old hooks stay active", error);
+            }
+        }
+    }
+
     @Override
     @RequiresApi(Build.VERSION_CODES.Q)
     public void onPackageLoaded(@NonNull PackageLoadedParam param) {
@@ -150,6 +198,7 @@ public class LeicaUnlockHookRuntime extends XposedModule {
         if (!isTargetPackage(param.getPackageName(), param.isFirstPackage())) {
             return;
         }
+        hotReloadPackages.add(param.getPackageName());
         if (CameraModuleConfig.isGalleryPackage(param.getPackageName())) {
             galleryProcess = true;
             if (pref(CameraModuleConfig.KEY_GALLERY_ALL_WATERMARKS, true)
