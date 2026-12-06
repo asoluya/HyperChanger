@@ -8,6 +8,7 @@ import btm.m.os4.systemuihook.joyose.JoyoseSettingsStore
 import btm.m.os4.systemuihook.privacy.PrivacyGuardPage
 import btm.m.os4.systemuihook.nfc.NfcPage
 import btm.m.os4.systemuihook.wallet.WalletPage
+import btm.m.os4.systemuihook.installer.InstallerPage
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherPage
 import btm.m.os4.systemuihook.framework.CorePatchPage
 import btm.m.os4.systemuihook.newnotificationcenter.IosNotificationCenterSettingsStore
@@ -349,7 +350,7 @@ private fun defaultModulePresetFileName(): String {
 }
 
 private enum class PageId {
-    MODULE_SAFETY, MODULE_LOGS, ENVIRONMENT_DETECTION, SECURITY_CENTER_OTHER, NFC_SERVICE, WALLET,
+    MODULE_SAFETY, MODULE_LOGS, ENVIRONMENT_DETECTION, SECURITY_CENTER_OTHER, NFC_SERVICE, WALLET, INSTALLER,
     SHADE,
     SHADE_SOFT_GLASS,
     SHADE_CLEAR_FROST,
@@ -490,6 +491,7 @@ private fun categoryIconResource(page: PageId?): Int? = when (page) {
     PageId.FRAMEWORK_FEATURES,
     PageId.FRAMEWORK_SCREENSHOT,
     PageId.FRAMEWORK_CORE_PATCH -> R.drawable.hc_home_framework
+    PageId.INSTALLER -> R.drawable.hc_home_installer
     PageId.SUPER_XIAOAI,
     PageId.SUPER_XIAOAI_ASSISTANT,
     PageId.SUPER_XIAOAI_IME -> R.drawable.hc_home_xiaoai
@@ -878,6 +880,7 @@ private fun categoryDeepSearchItems(): List<CategorySearchItem> {
         entry("手机管家", "手机管家", PageId.SECURITY_CENTER_OTHER, ScopeApplication.SECURITY_CENTER),
         entry("NFC 服务", "NFC 服务", PageId.NFC_SERVICE, ScopeApplication.NFC),
         entry("钱包", "钱包", PageId.WALLET, ScopeApplication.XIAOMI_WALLET),
+        entry("安装器", "安装器", PageId.INSTALLER),
         entry("cloudControlTitle", "云控", PageId.CLOUD_CONTROL, ScopeApplication.SECURITY_CENTER),
         entry("privacyGuardTitle", "预装隐私拦截", PageId.PRIVACY_GUARD, ScopeApplication.HTML_VIEWER),
         entry("背屏音乐控件白名单", "背屏音乐控件白名单", PageId.REAR_MUSIC_APPS, ScopeApplication.SUBSCREEN_CENTER),
@@ -1003,6 +1006,7 @@ private fun categorySearchKeywords(page: PageId?): String = when (page) {
     PageId.SECURITY_CENTER_OTHER -> "手机管家 安全中心 security center securitycenter usb sim 晕车 倒计时"
     PageId.NFC_SERVICE -> "NFC 服务 nfc 提示音 息屏 识别 sound screen off"
     PageId.WALLET -> "钱包 开屏 广告 wallet splash ad"
+    PageId.INSTALLER -> "安装器 安装 卸载 重定向 会话 installer install uninstall redirect session inxlocker"
     PageId.FRAMEWORK_CORE_PATCH -> "包管理服务 核心破解 签名 降级 corepatch core patch signature downgrade"
     PageId.CLOUD_CONTROL -> "云控 cloud control"
     PageId.PRIVACY_GUARD -> "预装 隐私 拦截 privacy guard"
@@ -2822,6 +2826,8 @@ private fun CategoryHome(
                     entries = listOf(
                         CategoryPageEntry(tr("系统框架", "系统框架"), PageId.SYSTEM_FRAMEWORK,
                             R.drawable.hc_home_framework, MiuixIcons.Symbol.BurstShot),
+                        CategoryPageEntry(tr("安装器", "安装器"), PageId.INSTALLER,
+                            R.drawable.hc_home_installer, MiuixIcons.Symbol.Download),
                         CategoryPageEntry(tr("超级小爱与输入法", "超级小爱与输入法"), PageId.SUPER_XIAOAI,
                             R.drawable.hc_home_xiaoai, MiuixIcons.Symbol.SuperXiaoai),
                         CategoryPageEntry(tr("相机与相册编辑", "相机与相册编辑"), PageId.CAMERA,
@@ -7000,6 +7006,7 @@ private fun Detail(
         PageId.SECURITY_CENTER_OTHER -> SecurityCenterOtherPage(back)
         PageId.NFC_SERVICE -> NfcPage(back)
         PageId.WALLET -> WalletPage(back)
+        PageId.INSTALLER -> InstallerPage(back)
         PageId.CLOUD_CONTROL -> CloudControlPage(back)
         PageId.PRIVACY_GUARD -> PrivacyGuardPage(back)
         PageId.CONTACTS_DIALER -> ContactsDialerPage({ openPage(PageId.CONTACTS_DIALER_BACKGROUND) }, back)
