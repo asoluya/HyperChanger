@@ -20,6 +20,9 @@ object HyperMusicCoverRuntimeBridge {
         context?.let { UnlockIslandRuntime.tr(it, key, fallback) } ?: fallback
 
     @Volatile internal var musicEnabled = false
+
+    /** Set while HyperSystemUiModule replays package dispatch for a hot-reload adoption. */
+    @Volatile internal var hotReloadAdoptedNext = false
         private set
     @Volatile internal var mediaMode = LOCKSCREEN_MEDIA_NOTIFICATION_DO_NOT_HIDE
         private set
@@ -98,6 +101,12 @@ object HyperMusicCoverRuntimeBridge {
             preferences = module.getRemotePreferences(REMOTE_PREFERENCE_GROUP).also {
                 it.registerOnSharedPreferenceChangeListener(listener)
             }
+        }
+        if (hotReloadAdoptedNext) {
+            // This generation's music-cover hooks were already adopted by HotReload.adopt;
+            // dispatching the installs again would stack them. The preference link above
+            // is still refreshed for the new generation.
+            return
         }
         when (pkg) {
             "com.miui.miwallpaper" -> {

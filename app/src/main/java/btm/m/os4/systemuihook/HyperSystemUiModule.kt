@@ -11,6 +11,7 @@ import btm.m.os4.systemuihook.incallui.InCallUiHooks
 import btm.m.os4.systemuihook.mms.MmsHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.wallet.WalletHooks
+import btm.m.os4.systemuihook.hypermusiccover.next.HotReloadEntry
 import btm.m.os4.systemuihook.installer.InstallerAppHooks
 import btm.m.os4.systemuihook.installer.InstallerIntentAnalyzer
 import btm.m.os4.systemuihook.installer.InstallerRedirector
@@ -88,6 +89,8 @@ import android.widget.TextView
 import androidx.core.graphics.PathParser
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import btm.m.xiaoaihook.SuperXiaoAiInputHook
@@ -191,6 +194,7 @@ private const val CONTROL_CENTER_POWER_PATH =
 private val gestureMaterialOverlays = Collections.synchronizedMap(WeakHashMap<View, View>())
 
 class HyperSystemUiModule : XposedModule() {
+    private val hotReloadTracker = HotReloadPackageTracker()
     private val controlCenterTopButtonsPlacement = ControlCenterTopButtonsPlacement()
     private val controlCenterHooks by lazy {
         ControlCenterHooks(
@@ -2232,9 +2236,98 @@ class HyperSystemUiModule : XposedModule() {
 
 
 
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        return runCatching {
+            val processName = runCatching { android.app.Application.getProcessName() }.getOrNull().orEmpty()
+            if (HotReloadEntry.isSupportedProcess(processName)) {
+                // The music-cover retire protocol owns the decision (and the saved state)
+                // in these processes: it refuses while the shade or the lockscreen is
+                // busy, and that refusal must refuse this entry with it.
+                HotReloadEntry.retire(param)
+            } else {
+                param.setSavedInstanceState(hotReloadTracker.snapshot())
+                true
+            }
+        }.getOrElse { error ->
+            HookModuleLogger.log(this, Log.ERROR, TAG, "Hot reload preparation failed; reload declined", error)
+            false
+        }
+    }
+
+    override fun onHotReloaded(param: HotReloadedParam) {
+        // Every step is guarded: whatever cannot be re-installed keeps its old hooks,
+        // and nothing in here may take the host process down.
+        runCatching { adoptHotReload(param) }.onFailure { error ->
+            HookModuleLogger.log(this, Log.ERROR, TAG, "Hot reload adoption failed; un-replaced old hooks stay active", error)
+        }
+    }
+
+    private fun adoptHotReload(param: HotReloadedParam) {
+        if (param.isSystemServer) {
+            // system_server never goes through onPackageLoaded; the framework hooks
+            // (package-manager patches and friends) are re-run against the class
+            // loader recovered from the old generation's hooks. All of them carry
+            // ids, so re-registration replaces them atomically.
+            val loader = HotReloadClassLoaders.recover(param.oldHookHandles)
+            if (loader == null) {
+                HookModuleLogger.log(this, Log.WARN, TAG, "Hot reload: no class loader recoverable for system_server; framework hooks stay on the old generation")
+                return
+            }
+            installFrameworkHooks(loader, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+            return
+        }
+        if (HotReloadEntry.isMusicCoverState(param.savedInstanceState)) {
+            adoptMusicCoverProcess(param)
+            return
+        }
+        adoptPackagesForReload(param, TAG) { onPackageLoaded(it) }
+    }
+
+    private fun adoptMusicCoverProcess(param: HotReloadedParam) {
+        // HotReload.adopt pairs the music-cover hooks by id and unhooks every other
+        // old handle in this process, including this entry's own. It therefore runs
+        // first; this entry's package dispatch is replayed afterwards so its hooks
+        // come back fresh. The bridge guard keeps the replay from installing the
+        // music-cover hooks a second time.
+        val loader = HotReloadClassLoaders.recover(param.oldHookHandles)
+        HyperMusicCoverRuntimeBridge.hotReloadAdoptedNext = true
+        try {
+            runCatching { HotReloadEntry.adopt(this, param) }
+                .onFailure { HookModuleLogger.log(this, Log.ERROR, TAG, "Hot reload: music-cover adoption failed", it) }
+            if (loader == null) {
+                HookModuleLogger.log(this, Log.WARN, TAG, "Hot reload: no class loader recoverable in ${param.processName}; main hooks stay on the old generation where still installed")
+                return
+            }
+            val basePackage = param.processName.substringBefore(':')
+            val packages = if (basePackage == "com.android.systemui") {
+                listOf("com.android.systemui", "miui.systemui.plugin")
+            } else {
+                listOf(basePackage)
+            }
+            packages.forEach { pkg ->
+                runCatching {
+                    onPackageLoaded(
+                        ReloadedPackageParam(
+                            packageName = pkg,
+                            classLoader = loader,
+                            processName = param.processName,
+                            firstPackage = pkg == basePackage,
+                        ),
+                    )
+                }.onFailure { error ->
+                    HookModuleLogger.log(this, Log.ERROR, TAG, "Hot reload: re-install failed for $pkg; its old hooks stay active where still installed", error)
+                }
+            }
+        } finally {
+            HyperMusicCoverRuntimeBridge.hotReloadAdoptedNext = false
+        }
+    }
+
     override fun onPackageLoaded(param: PackageLoadedParam) {
+        HotReloadEntry.onPackageLoaded(param.packageName, param.defaultClassLoader)
         if (!HookModuleSafety.enter(this, param.packageName)) return
         if (!OsCompatibility.areHooksAllowed()) return
+        hotReloadTracker.record(param.packageName)
         runCatching {
             HyperMusicCoverRuntimeBridge.install(this, param.packageName, param.defaultClassLoader) { view, loader ->
                 applyMiniPlayerMaterial(view, miniPlayerAppearance(getRemotePreferences(REMOTE_PREFERENCE_GROUP)), loader)
