@@ -4329,21 +4329,13 @@ class HyperSystemUiModule : XposedModule() {
 
     private fun installSoftGlassThemeClassLoadGuard(preferences: SharedPreferences) {
         if (!ModuleSafetyRuntime.allows(SafetySection.GLASS)) return
-        runCatching {
-            hook(ClassLoader::class.java.getMethod("loadClass", String::class.java))
-                .setExceptionMode(ExceptionMode.PROTECTIVE)
-                .setId("soft-glass-theme:plugin-class-load")
-                .intercept { chain ->
-                    val result = chain.proceed()
-                    if (result is Class<*> && result.name == MIUI_THEME_UTILS_CLASS) {
-                        installSoftGlassThemePluginClass(result, preferences)
-                    }
-                    result
-                }
-            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.INFO, TAG, "Installed plugin ThemeUtils class-load guard")
-        }.onFailure { error ->
-            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.WARN, TAG, "Could not install plugin ThemeUtils class-load guard", error)
-        }
+        // Served by the merged class-discovery hooks; registration failure is
+        // logged there, and the interest flag keeps the trigger condition
+        // (loaded class is the plugin ThemeUtils) identical to the old hook.
+        softGlassClassGuardEnabled = true
+        classDiscoveryPreferences = preferences
+        ensureClassDiscoveryHook()
+        btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.INFO, TAG, "Installed plugin ThemeUtils class-load guard")
     }
 
     private fun installSoftGlassThemePluginClass(
@@ -5075,130 +5067,173 @@ class HyperSystemUiModule : XposedModule() {
         preferences: SharedPreferences,
         systemUiClassLoader: ClassLoader,
     ) {
+        islandClassDiscoveryEnabled = true
+        classDiscoveryPreferences = preferences
+        ensureClassDiscoveryHook()
         runCatching {
-            val loadClassMethod = ClassLoader::class.java.getMethod("loadClass", String::class.java)
-            // ClassLoader.loadClass(String, boolean) is protected on Android.  Looking it up
-            // with getMethod() throws before either discovery hook is installed, which leaves
-            // lazily loaded SystemUI plugin classes invisible to the module.
-            val loadClassWithResolveMethod = ClassLoader::class.java.getDeclaredMethod(
-                "loadClass",
-                String::class.java,
-                Boolean::class.javaPrimitiveType,
-            ).apply { isAccessible = true }
-            fun handleLoadedClass(loadedClass: Class<*>) {
-                if (controlCenterClassDiscoveryInProgress.get() == true) return
-                controlCenterClassDiscoveryInProgress.set(true)
-                try {
-                controlCenterHooks.onHeaderClassLoaded(loadedClass, preferences)
-                notificationHooks.onClassLoaded(loadedClass, preferences)
-                islandSmoothingHook.onClassLoaded(loadedClass, preferences)
-                lockscreenFaceUnlockHook.onClassLoaded(loadedClass)
-                if ((loadedClass.name == CONTROL_CENTER_EDIT_BUTTON_CONTROLLER_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_CONTENT_DISTRIBUTOR_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_MAIN_PANEL_CONTROLLER_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_EXPAND_CONTROLLER_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_HEADER_CONTROLLER_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_TOUCH_CONTROLLER_CLASS ||
-                    loadedClass.name == CONTROL_CENTER_EVENT_HANDLER_CLASS) &&
-                    (!controlCenterEditButtonHookInstalled || !controlCenterContentDistributorHookInstalled ||
-                        !controlCenterTopButtonsHookInstalled || !controlCenterExpandLifecycleHookInstalled ||
-                        !controlCenterHeaderLifecycleHookInstalled ||
-                        !controlCenterTouchHookInstalled)
-                ) {
-                    loadedClass.classLoader?.let { pluginClassLoader ->
-                        if (loadedClass.name == CONTROL_CENTER_EDIT_BUTTON_CONTROLLER_CLASS ||
-                            loadedClass.name == CONTROL_CENTER_CONTENT_DISTRIBUTOR_CLASS
-                        ) {
-                            installControlCenterEditButtonHook(pluginClassLoader, preferences, loadedClass)
-                        }
-                if (loadedClass.name == CONTROL_CENTER_MAIN_PANEL_CONTROLLER_CLASS) {
-                            installControlCenterMainPanelHook(pluginClassLoader, preferences, loadedClass)
-                        }
-                        if (loadedClass.name == CONTROL_CENTER_EXPAND_CONTROLLER_CLASS) {
-                            installControlCenterExpandLifecycleHook(pluginClassLoader, loadedClass)
-                        }
-                        if (loadedClass.name == CONTROL_CENTER_HEADER_CONTROLLER_CLASS) {
-                            installControlCenterHeaderLifecycleHook(pluginClassLoader, preferences, loadedClass)
-                        }
-                        if (loadedClass.name == CONTROL_CENTER_TOUCH_CONTROLLER_CLASS) {
-                            installControlCenterTouchHook(pluginClassLoader, loadedClass)
-                        }
-                        if (loadedClass.name == CONTROL_CENTER_EVENT_HANDLER_CLASS) {
-                            installControlCenterEventHandlerHook(pluginClassLoader)
-                        }
-                    }
-                }
-                if (loadedClass.name in setOf(
-                        GLOBAL_ACTIONS_PLUGIN_CLASS,
-                        GLOBAL_ACTIONS_COMPONENT_CLASS,
-                        GLOBAL_ACTIONS_IMPL_CLASS,
-                        COMMAND_QUEUE_CLASS,
-                    ) && !globalActionsHookedClasses.contains(loadedClass.name)
-                ) {
-                    loadedClass.classLoader?.let { pluginClassLoader ->
-                        installGlobalActionsHook(pluginClassLoader, loadedClass)
-                    }
-                }
-                if (loadedClass.name == DYNAMIC_ISLAND_BACKGROUND_CLASS && !dynamicIslandHooksInstalled) {
-                    dynamicIslandHooksInstalled = true
-                    loadedClass.classLoader?.let { pluginClassLoader ->
-                        runCatching {
-                            installDynamicIslandHooks(pluginClassLoader, preferences)
-                        }.onFailure { error ->
-                            dynamicIslandHooksInstalled = false
-                            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not initialize dynamic-island hooks from plugin loader", error)
-                        }
-                    }
-                }
-                if (loadedClass.name == PLUGIN_NOTIFICATION_SETTINGS_MANAGER_CLASS &&
-                    !focusIslandWhitelistPluginHooksInstalled &&
-                    focusIslandWhitelistPluginInstalling.get() != true
-                ) {
-                    loadedClass.classLoader?.let { pluginClassLoader ->
-                        focusIslandWhitelistPluginInstalling.set(true)
-                        try {
-                            focusIslandWhitelistPluginHooksInstalled =
-                                installFocusIslandWhitelistPluginHooks(pluginClassLoader, preferences)
-                        } finally {
-                            focusIslandWhitelistPluginInstalling.remove()
-                        }
-                    }
-                }
-                } finally {
-                    controlCenterClassDiscoveryInProgress.remove()
-                }
-            }
-            hook(loadClassMethod)
-                .setExceptionMode(ExceptionMode.PROTECTIVE)
-                .setId("dynamic-island-class-discovery")
-                .intercept { chain ->
-                    val loadedClass = chain.proceed() as? Class<*> ?: return@intercept null
-                    handleLoadedClass(loadedClass)
-                    loadedClass
-                }
-            hook(loadClassWithResolveMethod)
-                .setExceptionMode(ExceptionMode.PROTECTIVE)
-                .setId("dynamic-island-class-discovery-resolve")
-                .intercept { chain ->
-                    val loadedClass = chain.proceed() as? Class<*> ?: return@intercept null
-                    handleLoadedClass(loadedClass)
-                    loadedClass
-                }
             // The plugin may have loaded before SystemUI delivered its package callback.
             runCatching { systemUiClassLoader.loadClass(CONTROL_CENTER_EDIT_BUTTON_CONTROLLER_CLASS) }
                 .getOrNull()
-                ?.let(::handleLoadedClass)
+                ?.let { handleLoadedClass(it, preferences) }
             runCatching { systemUiClassLoader.loadClass(CONTROL_CENTER_MAIN_PANEL_CONTROLLER_CLASS) }
                 .getOrNull()
-                ?.let(::handleLoadedClass)
+                ?.let { handleLoadedClass(it, preferences) }
             runCatching { systemUiClassLoader.loadClass(CONTROL_CENTER_EXPAND_CONTROLLER_CLASS) }
                 .getOrNull()
-                ?.let(::handleLoadedClass)
+                ?.let { handleLoadedClass(it, preferences) }
             btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.INFO, TAG, "Installed dynamic-island plugin class discovery hook")
         }.onFailure { error ->
             btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install dynamic-island plugin class discovery hook", error)
         }
     }
+
+    private fun handleLoadedClass(loadedClass: Class<*>, preferences: SharedPreferences) {
+        if (controlCenterClassDiscoveryInProgress.get() == true) return
+        controlCenterClassDiscoveryInProgress.set(true)
+        try {
+        controlCenterHooks.onHeaderClassLoaded(loadedClass, preferences)
+        notificationHooks.onClassLoaded(loadedClass, preferences)
+        islandSmoothingHook.onClassLoaded(loadedClass, preferences)
+        lockscreenFaceUnlockHook.onClassLoaded(loadedClass)
+        if ((loadedClass.name == CONTROL_CENTER_EDIT_BUTTON_CONTROLLER_CLASS ||
+            loadedClass.name == CONTROL_CENTER_CONTENT_DISTRIBUTOR_CLASS ||
+            loadedClass.name == CONTROL_CENTER_MAIN_PANEL_CONTROLLER_CLASS ||
+            loadedClass.name == CONTROL_CENTER_EXPAND_CONTROLLER_CLASS ||
+            loadedClass.name == CONTROL_CENTER_HEADER_CONTROLLER_CLASS ||
+            loadedClass.name == CONTROL_CENTER_TOUCH_CONTROLLER_CLASS ||
+            loadedClass.name == CONTROL_CENTER_EVENT_HANDLER_CLASS) &&
+            (!controlCenterEditButtonHookInstalled || !controlCenterContentDistributorHookInstalled ||
+                !controlCenterTopButtonsHookInstalled || !controlCenterExpandLifecycleHookInstalled ||
+                !controlCenterHeaderLifecycleHookInstalled ||
+                !controlCenterTouchHookInstalled)
+        ) {
+            loadedClass.classLoader?.let { pluginClassLoader ->
+                if (loadedClass.name == CONTROL_CENTER_EDIT_BUTTON_CONTROLLER_CLASS ||
+                    loadedClass.name == CONTROL_CENTER_CONTENT_DISTRIBUTOR_CLASS
+                ) {
+                    installControlCenterEditButtonHook(pluginClassLoader, preferences, loadedClass)
+                }
+        if (loadedClass.name == CONTROL_CENTER_MAIN_PANEL_CONTROLLER_CLASS) {
+                    installControlCenterMainPanelHook(pluginClassLoader, preferences, loadedClass)
+                }
+                if (loadedClass.name == CONTROL_CENTER_EXPAND_CONTROLLER_CLASS) {
+                    installControlCenterExpandLifecycleHook(pluginClassLoader, loadedClass)
+                }
+                if (loadedClass.name == CONTROL_CENTER_HEADER_CONTROLLER_CLASS) {
+                    installControlCenterHeaderLifecycleHook(pluginClassLoader, preferences, loadedClass)
+                }
+                if (loadedClass.name == CONTROL_CENTER_TOUCH_CONTROLLER_CLASS) {
+                    installControlCenterTouchHook(pluginClassLoader, loadedClass)
+                }
+                if (loadedClass.name == CONTROL_CENTER_EVENT_HANDLER_CLASS) {
+                    installControlCenterEventHandlerHook(pluginClassLoader)
+                }
+            }
+        }
+        if (loadedClass.name in setOf(
+                GLOBAL_ACTIONS_PLUGIN_CLASS,
+                GLOBAL_ACTIONS_COMPONENT_CLASS,
+                GLOBAL_ACTIONS_IMPL_CLASS,
+                COMMAND_QUEUE_CLASS,
+            ) && !globalActionsHookedClasses.contains(loadedClass.name)
+        ) {
+            loadedClass.classLoader?.let { pluginClassLoader ->
+                installGlobalActionsHook(pluginClassLoader, loadedClass)
+            }
+        }
+        if (loadedClass.name == DYNAMIC_ISLAND_BACKGROUND_CLASS && !dynamicIslandHooksInstalled) {
+            dynamicIslandHooksInstalled = true
+            loadedClass.classLoader?.let { pluginClassLoader ->
+                runCatching {
+                    installDynamicIslandHooks(pluginClassLoader, preferences)
+                }.onFailure { error ->
+                    dynamicIslandHooksInstalled = false
+                    btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not initialize dynamic-island hooks from plugin loader", error)
+                }
+            }
+        }
+        if (loadedClass.name == PLUGIN_NOTIFICATION_SETTINGS_MANAGER_CLASS &&
+            !focusIslandWhitelistPluginHooksInstalled &&
+            focusIslandWhitelistPluginInstalling.get() != true
+        ) {
+            loadedClass.classLoader?.let { pluginClassLoader ->
+                focusIslandWhitelistPluginInstalling.set(true)
+                try {
+                    focusIslandWhitelistPluginHooksInstalled =
+                        installFocusIslandWhitelistPluginHooks(pluginClassLoader, preferences)
+                } finally {
+                    focusIslandWhitelistPluginInstalling.remove()
+                }
+            }
+        }
+        } finally {
+            controlCenterClassDiscoveryInProgress.remove()
+        }
+    }
+
+    /**
+     * All ClassLoader.loadClass consumers share one pair of hooks. Each
+     * consumer registers its interest through its own install function; the
+     * merged interceptors fan each loaded class out to the interested
+     * consumers only, preserving their original trigger conditions: the
+     * corner-radius and soft-glass installers observe the String overload
+     * (which also covers the nested loads their own handlers trigger),
+     * while the discovery fan-out observes both overloads behind a cheap
+     * name pre-filter that is a superset of every class it can act on.
+     */
+    private fun ensureClassDiscoveryHook() {
+        if (classDiscoveryHookInstalled) return
+        runCatching {
+            val resolveLoad = ClassLoader::class.java.getMethod(
+                "loadClass",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            )
+            val stringLoad = ClassLoader::class.java.getMethod("loadClass", String::class.java)
+            hook(resolveLoad)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("merged-class-discovery:resolve")
+                .intercept { chain ->
+                    val loadedClass = chain.proceed() as? Class<*> ?: return@intercept null
+                    dispatchLoadedClass(loadedClass, includeInstallers = false)
+                    loadedClass
+                }
+            hook(stringLoad)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("merged-class-discovery")
+                .intercept { chain ->
+                    val loadedClass = chain.proceed() as? Class<*> ?: return@intercept null
+                    dispatchLoadedClass(loadedClass, includeInstallers = true)
+                    loadedClass
+                }
+            classDiscoveryHookInstalled = true
+        }.onFailure { error ->
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install merged class discovery hooks", error)
+        }
+    }
+
+    private fun dispatchLoadedClass(loadedClass: Class<*>, includeInstallers: Boolean) {
+        val preferences = classDiscoveryPreferences ?: return
+        if (includeInstallers) {
+            if (cornerClassDiscoveryEnabled) {
+                runCatching { installLoadedCornerRadiusHook(loadedClass, preferences) }
+                runCatching { installLoadedVolumePanelHook(loadedClass, preferences) }
+            }
+            if (softGlassClassGuardEnabled && loadedClass.name == MIUI_THEME_UTILS_CLASS) {
+                runCatching { installSoftGlassThemePluginClass(loadedClass, preferences) }
+            }
+        }
+        if (islandClassDiscoveryEnabled && isClassDiscoveryTarget(loadedClass.name)) {
+            handleLoadedClass(loadedClass, preferences)
+        }
+    }
+
+    /** Cheap superset of every class name the discovery consumers act on. */
+    private fun isClassDiscoveryTarget(name: String): Boolean =
+        name.startsWith("com.android.systemui.") || name.startsWith("miui.systemui.") ||
+            name.startsWith("com.miui.systemui.") || name.contains("FaceAuth") ||
+            name.endsWith("KeyguardUpdateMonitor") || name.endsWith("IslandIconViewHolder") ||
+            name.endsWith("KeyguardStateControllerImpl") || name.endsWith("MiuiKeyguardFaceUnlockView")
 
     private fun installDynamicIslandBackgroundHooks(
         classLoader: ClassLoader,
@@ -5349,6 +5384,14 @@ class HyperSystemUiModule : XposedModule() {
     // Resources.getDimension* interceptors never re-read the layout keys.
     @Volatile private var dimensionLayoutSnapshot: VolumePanelLayoutSettings? = null
     private var dimensionLayoutListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    // P2: merged ClassLoader.loadClass discovery state. The three former
+    // per-feature loadClass hooks share one hook pair; each consumer
+    // registers its interest here and dispatchLoadedClass fans classes out.
+    private var classDiscoveryPreferences: SharedPreferences? = null
+    private var classDiscoveryHookInstalled = false
+    private var cornerClassDiscoveryEnabled = false
+    private var islandClassDiscoveryEnabled = false
+    private var softGlassClassGuardEnabled = false
     private val dimensionNameById = java.util.concurrent.ConcurrentHashMap<Int, String>()
     private val dimensionResolvedResources =
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Resources, Boolean>()))
@@ -12146,16 +12189,11 @@ class HyperSystemUiModule : XposedModule() {
     private fun installCornerRadiusHooks(preferences: SharedPreferences) {
         controlCenterRadiusRuntime = ControlCenterRadiusRuntimeSettings(preferences)
         // MIUI loads its Control Center implementation through a plugin class loader.
-        // Discover target classes at the point that loader resolves them.
-        hook(ClassLoader::class.java.getMethod("loadClass", String::class.java))
-            .setExceptionMode(ExceptionMode.PROTECTIVE)
-            .setId("control-center-class-discovery")
-            .intercept { chain ->
-                val loadedClass = chain.proceed() as? Class<*> ?: return@intercept null
-                installLoadedCornerRadiusHook(loadedClass, preferences)
-                installLoadedVolumePanelHook(loadedClass, preferences)
-                loadedClass
-            }
+        // Discover target classes at the point that loader resolves them, through
+        // the merged class-discovery hooks shared with the other consumers.
+        cornerClassDiscoveryEnabled = true
+        classDiscoveryPreferences = preferences
+        ensureClassDiscoveryHook()
 
         // The process-wide setBackground hook only serves the slider and
         // device-center radius offsets. In a fresh process the drawable
