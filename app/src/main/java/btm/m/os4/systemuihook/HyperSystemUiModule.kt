@@ -12157,7 +12157,17 @@ class HyperSystemUiModule : XposedModule() {
                 loadedClass
             }
 
-        if (ModuleSafetyRuntime.allows(SafetySection.CONTROL_CENTER)) hook(View::class.java.getMethod("setBackground", Drawable::class.java))
+        // The process-wide setBackground hook only serves the slider and
+        // device-center radius offsets. In a fresh process the drawable
+        // baselines are empty, so when neither offset can apply the hook is
+        // skipped entirely; the radius settings page restarts SystemUI
+        // before changed values take effect.
+        val radiusGateSettings = controlCenterRadiusRuntime?.settings
+            ?: ControlCenterRadiusPreferences.read(preferences)
+        if (ModuleSafetyRuntime.allows(SafetySection.CONTROL_CENTER) &&
+            radiusGateSettings.enabled &&
+            (radiusGateSettings.sliders != 0 || radiusGateSettings.deviceCenter != 0)
+        ) hook(View::class.java.getMethod("setBackground", Drawable::class.java))
             .setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("slider-background-radius")
             .intercept { chain ->

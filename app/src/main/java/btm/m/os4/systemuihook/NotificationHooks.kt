@@ -350,6 +350,22 @@ internal class NotificationHooks(
             }
         }
     }
+    // Install-time snapshot of the stack-blur settings, refreshed by the
+    // preference listener below so the stacking interceptors never re-read
+    // the preference store on the notification hot path.
+    @Volatile private var stackBlurSettingsSnapshot = NotificationStackBlurSettings()
+    private data class StackBlurProgressField(val field: java.lang.reflect.Field?)
+    private val stackBlurProgressFields = object : ClassValue<StackBlurProgressField>() {
+        override fun computeValue(type: Class<*>): StackBlurProgressField {
+            var current: Class<*>? = type
+            while (current != null) {
+                val field = runCatching { current.getDeclaredField("progress") }.getOrNull()
+                if (field != null) return StackBlurProgressField(field.apply { isAccessible = true })
+                current = current.superclass
+            }
+            return StackBlurProgressField(null)
+        }
+    }
     private data class StackRadiusAccessor(val method: java.lang.reflect.Method?)
     private val stackRadiusAccessors = object : ClassValue<StackRadiusAccessor>() {
         override fun computeValue(type: Class<*>): StackRadiusAccessor = StackRadiusAccessor(
@@ -638,18 +654,27 @@ internal class NotificationHooks(
         }
     }
 
-    private fun applyStackBlurFromInfo(view: View, info: Any?, preferences: SharedPreferences) {
-        val progress = info?.let { readInstanceField(it, "progress") as? Number }?.toFloat() ?: return
-        applyStackBlur(view, progress, readNotificationStackBlurSettings(preferences))
+    private fun applyStackBlurFromInfo(view: View, info: Any?) {
+        val target = info ?: return
+        val progress = runCatching {
+            stackBlurProgressFields.get(target.javaClass).field?.get(target) as? Number
+        }.getOrNull()?.toFloat() ?: return
+        applyStackBlur(view, progress, stackBlurSettingsSnapshot)
     }
 
     fun installNotificationStackBlurHooks(classLoader: ClassLoader, preferences: SharedPreferences) {
         if (!ModuleSafetyRuntime.allows(SafetySection.NOTIFICATIONS)) return
         if (stackBlurHooksInstalled) return
+        // Install-time gate: while the feature is off (its default) the
+        // stacking callbacks stay completely unhooked. The settings page
+        // restarts SystemUI before a changed value takes effect.
+        stackBlurSettingsSnapshot = readNotificationStackBlurSettings(preferences)
+        if (!stackBlurSettingsSnapshot.enabled) return
         stackBlurHooksInstalled = true
         stackBlurPreferences = preferences
         stackBlurPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == KEY_NOTIFICATION_STACK_BLUR || key == KEY_NOTIFICATION_STACK_BLUR_OFFSET) {
+                stackBlurSettingsSnapshot = readNotificationStackBlurSettings(preferences)
                 if (stackBlurRefreshPending.compareAndSet(false, true)) {
                     mainHandler.post(stackBlurRefreshRunnable)
                 }
@@ -665,7 +690,7 @@ internal class NotificationHooks(
                             val result = chain.proceed()
                             val view = chain.getArg(0) as? View
                             val info = chain.getArg(1)
-                            if (view != null) applyStackBlurFromInfo(view, info, preferences)
+                            if (view != null) applyStackBlurFromInfo(view, info)
                             result
                         }
                 }
@@ -679,7 +704,7 @@ internal class NotificationHooks(
                         .setId("notification-stack-blur:calculate:$index").intercept { chain ->
                             val result = chain.proceed()
                             val view = chain.getArg(0) as? View
-                            if (view != null && result != null) applyStackBlurFromInfo(view, result, preferences)
+                            if (view != null && result != null) applyStackBlurFromInfo(view, result)
                             result
                         }
                 }

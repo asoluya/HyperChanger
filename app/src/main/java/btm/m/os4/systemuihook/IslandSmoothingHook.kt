@@ -68,7 +68,11 @@ internal class IslandSmoothingHook(private val module: XposedModule) {
                 clazz.classLoader?.loadClass("miui.systemui.util.MiBackgroundStyle")
                     ?.getMethod("isBionicsActive", Context::class.java)
             }.getOrNull()
-            installOutlineHook()
+            // Install-time gate: the process-wide outline-provider hook only
+            // wraps providers while smoothing is enabled. The settings page
+            // restarts SystemUI before a changed value takes effect, and the
+            // draw/material paths below keep working without this hook.
+            if (settings.enabled) installOutlineHook()
             if (clazz.name == BACKGROUND) installDrawHook(clazz) else installMaterialTargets(clazz)
             if (listener == null) {
                 val changeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
