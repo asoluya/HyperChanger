@@ -16195,18 +16195,6 @@ private fun About(back: () -> Unit, openPage: (PageId) -> Unit, monetEnabled: Bo
         }
         item {
             Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
-                Row(Modifier.fillMaxWidth().clickable { openUrl(context, "https://coldp.github.io/OfficialSite") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.btm_m_avatar), "btm_m", Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape), contentScale = ContentScale.Crop)
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("btm_m", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                        Text(tr("officialWebsiteUrl", "coldp.github.io/OfficialSite"), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 3.dp))
-                    }
-                    Image(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary))
-                }
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     DeviceInfoItem(marketName, tr("设备型号", "设备型号"))
                     DeviceInfoItem(androidVersion, tr("Android 版本", "Android 版本"))
@@ -16218,9 +16206,7 @@ private fun About(back: () -> Unit, openPage: (PageId) -> Unit, monetEnabled: Bo
         item {
             Card(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
                 SharedViewArrowPreference(title = tr("license", "LICENSE"), summary = tr("project_license_name", "AGPL-3.0（组合分发）"), onClick = { openPage(PageId.LICENSE) })
-                SharedViewArrowPreference(title = tr("githubRepository", "GitHub Repository"), summary = "github.com/ColdP/HyperChanger", onClick = { openUrl(context, "https://github.com/ColdP/HyperChanger") })
-                SharedViewArrowPreference(title = tr("telegramGroup", "Telegram 群组"), summary = "t.me/HyperChanger", onClick = { openUrl(context, "https://t.me/HyperChanger") })
-                SharedViewArrowPreference(title = tr("qqGroup", "QQ 群"), summary = tr("qqGroupNumber", "群号: 429188055"), onClick = { openUrl(context, "https://qm.qq.com/q/rQhbQbiYLe") })
+                SharedViewArrowPreference(title = tr("githubRepository", "GitHub Repository"), summary = "github.com/asoluya/HyperChanger", onClick = { openUrl(context, "https://github.com/asoluya/HyperChanger") })
             }
         }
         item {
@@ -16280,12 +16266,8 @@ private fun Disclaimer(back: () -> Unit, captcha: String) {
 
 @Composable
 private fun Donate(back: () -> Unit) = AppPage(tr("\u6350\u8d60", "\u6350\u8d60"), back) { padding, scroll ->
-    val context = LocalContext.current
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     AppList(padding, scroll, 28) {
         item { Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Image(painterResource(R.drawable.btm_m_avatar), "btm_m", Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape), contentScale = ContentScale.Crop); Text("btm_m", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) } }
-        item { Group(tr("\u7231\u53d1\u7535", "\u7231\u53d1\u7535")) { SharedViewArrowPreference(title = tr("\u901a\u8fc7\u7231\u53d1\u7535\u652f\u6301\u6211", "\u901a\u8fc7\u7231\u53d1\u7535\u652f\u6301\u6211"), summary = tr("\u7231\u53d1\u7535\uff1abtm_m", "\u7231\u53d1\u7535\uff1abtm_m"), onClick = { openUrl(context, "https://afdian.com/a/btm_m") }) } }
-        item { Group(tr("\u5fae\u4fe1\u8d5e\u8d4f\u7801", "\u5fae\u4fe1\u8d5e\u8d4f\u7801")) { Image(painterResource(if (isDark) R.drawable.mm_reward_darkmode else R.drawable.mm_reward_lightmode), tr("\u5fae\u4fe1\u8d5e\u8d4f\u7801", "\u5fae\u4fe1\u8d5e\u8d4f\u7801"), Modifier.fillMaxWidth().aspectRatio(1f).padding(12.dp), contentScale = ContentScale.Fit) } }
     }
 }
 
@@ -16702,7 +16684,7 @@ private fun License(back: () -> Unit) {
                     )
                     SharedViewArrowPreference(
                         title = tr("project_license_source", "查看项目源代码"),
-                        onClick = { openUrl(context, "https://github.com/ColdP/HyperChanger") },
+                        onClick = { openUrl(context, "https://github.com/asoluya/HyperChanger") },
                     )
                 }
             }
