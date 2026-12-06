@@ -7,6 +7,8 @@ import btm.m.os4.systemuihook.trustservice.TrustServiceDiagnostics
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOTED_DIAGNOSTICS
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
 import btm.m.os4.systemuihook.nfc.NfcHooks
+import btm.m.os4.systemuihook.incallui.InCallUiHooks
+import btm.m.os4.systemuihook.mms.MmsHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.wallet.WalletHooks
 import btm.m.os4.systemuihook.installer.InstallerAppHooks
@@ -2279,6 +2281,20 @@ class HyperSystemUiModule : XposedModule() {
             runCatching {
                 NfcHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
             }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install NFC hooks", error) }
+            return
+        }
+        if (param.packageName == "com.android.incallui") {
+            if (!runCatching { android.app.Application.getProcessName() == param.packageName }.getOrDefault(false)) return
+            runCatching {
+                InCallUiHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+            }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install InCallUI hooks", error) }
+            return
+        }
+        if (param.packageName == "com.android.mms") {
+            if (!runCatching { android.app.Application.getProcessName() == param.packageName }.getOrDefault(false)) return
+            runCatching {
+                MmsHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+            }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install MMS hooks", error) }
             return
         }
         if (param.packageName == "com.android.systemui") {
