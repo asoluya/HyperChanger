@@ -9,6 +9,13 @@ import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterRootDiagnostics
 
+import btm.m.os4.systemuihook.framework.readCorePatchSettings
+import android.content.pm.Signature
+import io.github.libxposed.api.XposedInterface
+import java.lang.reflect.Constructor
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -1021,6 +1028,948 @@ class HyperSystemUiModule : XposedModule() {
                     }
             }
         }
+
+        // ---- Package manager service (CorePatch, ported from HyperCeiler) ----
+        runCatching {
+            installCorePatchHooks(loader, miuiLoader, prefs)
+        }.onFailure { error ->
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install CorePatch hooks", error)
+        }
+    }
+
+    // ---- CorePatch helpers (ported from HyperCeiler's CorePatchHelper) -------------
+
+    private val corePatchFallbackSignature =
+        "308203c6308202aea003020102021426d148b7c65944abcf3a683b4c3dd3b139c4ec85300d06092a864886f70d01010b05003074310b3009060355040613025553311330110603550408130a43616c69666f726e6961311630140603550407130d4d6f756e7461696e205669657731143012060355040a130b476f6f676c6520496e632e3110300e060355040b1307416e64726f69643110300e06035504031307416e64726f6964301e170d3139303130323138353233385a170d3439303130323138353233385a3074310b3009060355040613025553311330110603550408130a43616c69666f726e6961311630140603550407130d4d6f756e7461696e205669657731143012060355040a130b476f6f676c6520496e632e3110300e060355040b1307416e64726f69643110300e06035504031307416e64726f696430820122300d06092a864886f70d01010105000382010f003082010a028201010087fcde48d9beaeba37b733a397ae586fb42b6c3f4ce758dc3ef1327754a049b58f738664ece587994f1c6362f98c9be5fe82c72177260c390781f74a10a8a6f05a6b5ca0c7c5826e15526d8d7f0e74f2170064896b0cf32634a388e1a975ed6bab10744d9b371cba85069834bf098f1de0205cdee8e715759d302a64d248067a15b9beea11b61305e367ac71b1a898bf2eec7342109c9c5813a579d8a1b3e6a3fe290ea82e27fdba748a663f73cca5807cff1e4ad6f3ccca7c02945926a47279d1159599d4ecf01c9d0b62e385c6320a7a1e4ddc9833f237e814b34024b9ad108a5b00786ea15593a50ca7987cbbdc203c096eed5ff4bf8a63d27d33ecc963990203010001a350304e300c0603551d13040530030101ff301d0603551d0e04160414a361efb002034d596c3a60ad7b0332012a16aee3301f0603551d23041830168014a361efb002034d596c3a60ad7b0332012a16aee3300d06092a864886f70d01010b0500038201010022ccb684a7a8706f3ee7c81d6750fd662bf39f84805862040b625ddf378eeefae5a4f1f283deea61a3c7f8e7963fd745415153a531912b82b596e7409287ba26fb80cedba18f22ae3d987466e1fdd88e440402b2ea2819db5392cadee501350e81b8791675ea1a2ed7ef7696dff273f13fb742bb9625fa12ce9c2cb0b7b3d94b21792f1252b1d9e4f7012cb341b62ff556e6864b40927e942065d8f0f51273fcda979b8832dd5562c79acf719de6be5aee2a85f89265b071bf38339e2d31041bc501d5e0c034ab1cd9c64353b10ee70b49274093d13f733eb9d3543140814c72f8e003f301c7a00b1872cc008ad55e26df2e8f07441002c4bcb7dc746745f0db"
+
+    private val corePatchKeySetBypass = ThreadLocal<Boolean>()
+    private val corePatchInstallInProgress = ThreadLocal<Boolean>()
+
+    private fun cpSettings(prefs: SharedPreferences) = readCorePatchSettings(prefs)
+
+    private fun cpClass(loader: ClassLoader, name: String): Class<*>? =
+        runCatching { loader.loadClass(name) }.getOrNull()
+
+    private fun cpMethods(clazz: Class<*>, name: String): List<Method> {
+        val result = mutableListOf<Method>()
+        var current: Class<*>? = clazz
+        while (current != null) {
+            current.declaredMethods.filterTo(result) { it.name == name }
+            current = current.superclass
+        }
+        return result
+    }
+
+    private fun cpFindField(clazz: Class<*>, name: String): Field? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            current.declaredFields.firstOrNull { it.name == name }?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun cpField(obj: Any, name: String): Any? {
+        val field = cpFindField(obj.javaClass, name) ?: return null
+        field.isAccessible = true
+        return field.get(obj)
+    }
+
+    private fun cpSetField(obj: Any, name: String, value: Any?) {
+        val field = cpFindField(obj.javaClass, name) ?: return
+        field.isAccessible = true
+        field.set(obj, value)
+    }
+
+    private fun cpIntField(obj: Any, name: String): Int =
+        (cpField(obj, name) as? Number)?.toInt() ?: 0
+
+    private fun cpSetIntField(obj: Any, name: String, value: Int) {
+        val field = cpFindField(obj.javaClass, name) ?: return
+        field.isAccessible = true
+        field.setInt(obj, value)
+    }
+
+    private fun cpTypeMatches(param: Class<*>, arg: Any?): Boolean {
+        if (arg == null) return !param.isPrimitive
+        val boxed = when (param) {
+            Boolean::class.javaPrimitiveType -> Boolean::class.java
+            Byte::class.javaPrimitiveType -> Byte::class.java
+            Char::class.javaPrimitiveType -> Char::class.java
+            Short::class.javaPrimitiveType -> Short::class.java
+            Int::class.javaPrimitiveType -> Int::class.java
+            Long::class.javaPrimitiveType -> Long::class.java
+            Float::class.javaPrimitiveType -> Float::class.java
+            Double::class.javaPrimitiveType -> Double::class.java
+            else -> param
+        }
+        return boxed.isAssignableFrom(arg.javaClass)
+    }
+
+    private fun cpFindMethod(clazz: Class<*>, name: String, args: Array<out Any?>): Method? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            current.declaredMethods.firstOrNull { method ->
+                method.name == name && method.parameterCount == args.size &&
+                    method.parameterTypes.indices.all { cpTypeMatches(method.parameterTypes[it], args[it]) }
+            }?.let { return it }
+            current = current.superclass
+        }
+        return null
+    }
+
+    private fun cpCall(obj: Any, name: String, vararg args: Any?): Any? {
+        val method = cpFindMethod(obj.javaClass, name, args)
+            ?: throw NoSuchMethodException("${obj.javaClass.name}.$name/${args.size}")
+        method.isAccessible = true
+        return method.invoke(obj, *args)
+    }
+
+    private fun cpCallStatic(clazz: Class<*>, name: String, vararg args: Any?): Any? {
+        val method = cpFindMethod(clazz, name, args)
+            ?: throw NoSuchMethodException("${clazz.name}.$name/${args.size}")
+        method.isAccessible = true
+        return method.invoke(null, *args)
+    }
+
+    /** Invokes the original method, skipping every hook (HyperCeiler's invokeOriginalMethod). */
+    private fun cpCallOrigin(obj: Any, name: String, vararg args: Any?): Any? {
+        val method = cpFindMethod(obj.javaClass, name, args)
+            ?: throw NoSuchMethodException("${obj.javaClass.name}.$name/${args.size}")
+        return getInvoker(method)
+            .setType(XposedInterface.Invoker.Type.ORIGIN)
+            .invoke(obj, *args)
+    }
+
+    private fun cpSigningDetailsClass(loader: ClassLoader): Class<*>? =
+        cpClass(loader, "android.content.pm.SigningDetails")
+            ?: cpClass(loader, "android.content.pm.PackageParser.SigningDetails")
+
+    private fun cpHookBeforeConstant(
+        method: Method,
+        id: String,
+        value: Any?,
+        gate: () -> Boolean,
+    ) {
+        hook(method)
+            .setExceptionMode(ExceptionMode.PROTECTIVE)
+            .setId(id)
+            .intercept { chain -> if (gate()) value else chain.proceed() }
+    }
+
+    // ---- CorePatch installation ---------------------------------------------------
+
+    /**
+     * Package manager service hooks ported from HyperCeiler's CorePatch. Everything runs inside
+     * system_server through the existing framework dispatch; the regular cracks are only
+     * installed while the master switch is on (as in the original), while every sub-switch is
+     * re-read from the preferences on each call. The extended entries are installed
+     * independently of the master switch, again mirroring the original.
+     */
+    private fun installCorePatchHooks(loader: ClassLoader, miuiLoader: ClassLoader, prefs: SharedPreferences) {
+        if (cpSettings(prefs).masterEnabled) {
+            runCatching { cpInstallDowngrade(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch DowngradeCheckPatch failed", it) }
+            runCatching { cpInstallAuthCreak(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch AuthCreakPatch failed", it) }
+            runCatching { cpInstallDigestCreak(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch DigestCreakPatch failed", it) }
+            runCatching { cpInstallExactSignatureCheck(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch ExactSignCheckPatch failed", it) }
+            runCatching { cpInstallSharedUser(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch SharedUserPatch failed", it) }
+            runCatching { cpInstallVerificationAgent(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch VerificationAgentPatch failed", it) }
+            runCatching { cpInstallBypassSignCheck(loader, prefs) }
+                .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch BypassSignCheckForT failed", it) }
+        }
+        runCatching { cpInstallLowApiCheck(loader, prefs) }
+            .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch DisableLowApiCheck failed", it) }
+        runCatching { cpInstallPersistent(loader, prefs) }
+            .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch DisablePersistent failed", it) }
+        runCatching { cpInstallIsolationViolation(loader, miuiLoader, prefs) }
+            .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch BypassIsolationViolation failed", it) }
+        runCatching { cpInstallUpdateSystemApp(loader, miuiLoader, prefs) }
+            .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch AllowUpdateSystemApp failed", it) }
+        runCatching { cpInstallUnlossFingerprint(loader, prefs) }
+            .onFailure { btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "CorePatch DisableRemoveFingerprintSensorConfig failed", it) }
+    }
+
+    // DowngradeCheckPatch: PackageManagerServiceUtils.checkDowngrade returns silently.
+    private fun cpInstallDowngrade(loader: ClassLoader, prefs: SharedPreferences) {
+        val utils = cpClass(loader, "com.android.server.pm.PackageManagerServiceUtils") ?: return
+        val lite = cpClass(loader, "android.content.pm.PackageInfoLite") ?: return
+        utils.declaredMethods.filter {
+            it.name == "checkDowngrade" && it.parameterCount == 2 && it.parameterTypes[1] == lite
+        }.forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:downgrade:${method.parameterTypes[0].name}",
+                null,
+            ) { cpSettings(prefs).downgrade }
+        }
+    }
+
+    // BypassSignCheckForT: minimum signature scheme version is forced to 1 after the call.
+    private fun cpInstallBypassSignCheck(loader: ClassLoader, prefs: SharedPreferences) {
+        val verifier = cpClass(loader, "android.util.apk.ApkSignatureVerifier") ?: return
+        cpMethods(verifier, "getMinimumSignatureSchemeVersionForTargetSdk").forEach { method ->
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:corepatch:sign-check:${method.toGenericString()}")
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    if (cpSettings(prefs).signCheckBypass) 1 else result
+                }
+        }
+    }
+
+    // ExactSignCheckPatch: split APKs no longer need exactly matching signatures.
+    private fun cpInstallExactSignatureCheck(loader: ClassLoader, prefs: SharedPreferences) {
+        val signingDetails = cpSigningDetailsClass(loader) ?: return
+        cpMethods(signingDetails, "signaturesMatchExactly").forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:exact-signature:${method.toGenericString()}",
+                true,
+            ) { cpSettings(prefs).exactSignatureCheck }
+        }
+    }
+
+    // VerificationAgentPatch: the package verification agent reports itself disabled.
+    private fun cpInstallVerificationAgent(loader: ClassLoader, prefs: SharedPreferences) {
+        val clazz = when {
+            android.os.Build.VERSION.SDK_INT >= 34 ->
+                cpClass(loader, "com.android.server.pm.VerifyingSession")
+            android.os.Build.VERSION.SDK_INT == 33 ->
+                cpClass(loader, "com.android.server.pm.VerificationParams")
+            else -> cpClass(loader, "com.android.server.pm.PackageManagerService")
+        } ?: return
+        cpMethods(clazz, "isVerificationEnabled").forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:verification-agent:${method.toGenericString()}",
+                false,
+            ) { cpSettings(prefs).verificationAgent }
+        }
+    }
+
+    // DisableLowApiCheckForB: preparePackage gains INSTALL_ALLOW_TEST (0x01000000).
+    private fun cpInstallLowApiCheck(loader: ClassLoader, prefs: SharedPreferences) {
+        val helper = cpClass(loader, "com.android.server.pm.InstallPackageHelper") ?: return
+        helper.declaredMethods.filter {
+            (it.name == "preparePackage" || it.name == "preparePackageLI") && it.parameterCount == 1
+        }.forEach { method ->
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:corepatch:low-api:${method.toGenericString()}")
+                .intercept { chain ->
+                    if (cpSettings(prefs).lowApiCheck) {
+                        runCatching {
+                            val installArgs = chain.getArg(0)?.let { cpField(it, "mInstallArgs") }
+                            if (installArgs != null) {
+                                cpSetIntField(
+                                    installArgs,
+                                    "mInstallFlags",
+                                    cpIntField(installArgs, "mInstallFlags") or 0x01000000,
+                                )
+                            }
+                        }
+                    }
+                    chain.proceed()
+                }
+        }
+    }
+
+    // DisablePersistent: PackageSetting.isPersistent is false while an install is prepared.
+    private fun cpInstallPersistent(loader: ClassLoader, prefs: SharedPreferences) {
+        val helper = cpClass(loader, "com.android.server.pm.InstallPackageHelper") ?: return
+        helper.declaredMethods.filter {
+            (it.name == "preparePackage" || it.name == "preparePackageLI") && it.parameterCount == 1
+        }.forEach { method ->
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:corepatch:persistent-window:${method.toGenericString()}")
+                .intercept { chain ->
+                    corePatchInstallInProgress.set(true)
+                    try {
+                        chain.proceed()
+                    } finally {
+                        corePatchInstallInProgress.set(false)
+                    }
+                }
+        }
+        val setting = cpClass(loader, "com.android.server.pm.PackageSetting") ?: return
+        cpMethods(setting, "isPersistent").forEach { method ->
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:corepatch:persistent:${method.toGenericString()}")
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    if (cpSettings(prefs).persistent &&
+                        corePatchInstallInProgress.get() == true
+                    ) false else result
+                }
+        }
+    }
+
+    // BypassIsolationViolation: MIUI's PackageManagerServiceImpl skips the isolation check.
+    // PackageManagerServiceImpl lives in miui-services.jar, hence the framework class loader.
+    private fun cpInstallIsolationViolation(loader: ClassLoader, miuiLoader: ClassLoader, prefs: SharedPreferences) {
+        val impl = loadFrameworkClass(loader, miuiLoader, "com.android.server.pm.PackageManagerServiceImpl")
+            ?: return
+        impl.declaredMethods.filter {
+            it.name == "verifyIsolationViolation" && it.parameterCount == 2
+        }.forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:isolation:${method.toGenericString()}",
+                null,
+            ) { cpSettings(prefs).isolationViolation }
+        }
+    }
+
+    // AllowUpdateSystemApp: MIUI's PackageManagerServiceImpl.canBeUpdate returns silently.
+    private fun cpInstallUpdateSystemApp(loader: ClassLoader, miuiLoader: ClassLoader, prefs: SharedPreferences) {
+        val impl = loadFrameworkClass(loader, miuiLoader, "com.android.server.pm.PackageManagerServiceImpl")
+            ?: return
+        impl.declaredMethods.filter {
+            it.name == "canBeUpdate" && it.parameterCount == 1
+        }.forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:update-system-app:${method.toGenericString()}",
+                null,
+            ) { cpSettings(prefs).updateSystemApp }
+        }
+    }
+
+    // DisableRemoveFingerprintSensorConfig: FingerprintProvider.copyFingerprintXml is a no-op.
+    private fun cpInstallUnlossFingerprint(loader: ClassLoader, prefs: SharedPreferences) {
+        val provider = cpClass(
+            loader,
+            "com.android.server.biometrics.sensors.fingerprint.aidl.FingerprintProvider",
+        ) ?: return
+        cpMethods(provider, "copyFingerprintXml").forEach { method ->
+            cpHookBeforeConstant(
+                method,
+                "hyperchanger:corepatch:unloss-fingerprint:${method.toGenericString()}",
+                null,
+            ) { cpSettings(prefs).unlossFingerprint }
+        }
+    }
+    // ---- AuthCreakPatch ------------------------------------------------------------
+
+    private fun cpInstallAuthCreak(loader: ClassLoader, prefs: SharedPreferences) {
+        // ScanPackageUtils.assertMinSignatureSchemeIsValid must not throw.
+        runCatching {
+            val cls = cpClass(loader, "com.android.server.pm.ScanPackageUtils")
+                ?: return@runCatching
+            cls.declaredMethods.filter {
+                it.name == "assertMinSignatureSchemeIsValid" && it.parameterCount == 2
+            }.forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:auth:min-scheme:${method.toGenericString()}")
+                    .intercept { chain ->
+                        try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            if (cpSettings(prefs).authCreak) null else throw error
+                        }
+                    }
+            }
+        }
+        // StrictJarVerifier instances never enforce signature scheme rollback protection.
+        runCatching {
+            val cls = cpClass(loader, "android.util.jar.StrictJarVerifier")
+                ?: return@runCatching
+            cls.declaredConstructors.forEach { constructor ->
+                hook(constructor)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:auth:strict-jar-ctor:${constructor.parameterCount}")
+                    .intercept { chain ->
+                        val created = chain.proceed()
+                        if (created != null && cpSettings(prefs).authCreak) {
+                            runCatching {
+                                val field = cpFindField(
+                                    created.javaClass,
+                                    "signatureSchemeRollbackProtectionsEnforced",
+                                )
+                                field?.isAccessible = true
+                                field?.setBoolean(created, false)
+                            }
+                        }
+                        created
+                    }
+            }
+        }
+        // PackageManagerServiceUtils.canJoinSharedUserId must not be inlined away.
+        runCatching {
+            val utils = cpClass(loader, "com.android.server.pm.PackageManagerServiceUtils")
+                ?: return@runCatching
+            utils.declaredMethods.filter { it.name == "canJoinSharedUserId" }
+                .forEach { deoptimize(it) }
+        }
+        // Verity digest verification inside ApkSigningBlockUtils.
+        runCatching {
+            val cls = cpClass(loader, "android.util.apk.ApkSigningBlockUtils")
+                ?: return@runCatching
+            cls.declaredMethods.filter {
+                it.name == "parseVerityDigestAndVerifySourceLength" && it.parameterCount == 3
+            }.forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:auth:verity-length:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val bytes = chain.getArg(0) as? ByteArray
+                        if (cpSettings(prefs).authCreak && bytes != null) {
+                            bytes.copyOfRange(0, 32)
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+            }
+            cls.declaredMethods.filter {
+                it.name == "verifyIntegrityForVerityBasedAlgorithm" && it.parameterCount == 3
+            }.forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:auth:verity-integrity:${method.toGenericString()}",
+                    null,
+                ) { cpSettings(prefs).authCreak }
+            }
+        }
+        // ReturnConstant set: jar/message digest equality, arsc alignment, minimum scheme.
+        runCatching {
+            val cls = cpClass(loader, "android.util.jar.StrictJarVerifier")
+                ?: return@runCatching
+            (cpMethods(cls, "verifyMessageDigest") + cpMethods(cls, "verify")).forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:auth:jar-verify:${method.toGenericString()}",
+                    true,
+                ) { cpSettings(prefs).authCreak }
+            }
+        }
+        runCatching {
+            val cls = cpClass(loader, "java.security.MessageDigest") ?: return@runCatching
+            cpMethods(cls, "isEqual").forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:auth:digest-equal:${method.toGenericString()}",
+                    true,
+                ) { cpSettings(prefs).authCreak }
+            }
+        }
+        runCatching {
+            val cls = cpClass(loader, "android.content.res.AssetManager")
+                ?: return@runCatching
+            cpMethods(cls, "containsAllocatedTable").forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:auth:arsc:${method.toGenericString()}",
+                    false,
+                ) { cpSettings(prefs).authCreak }
+            }
+        }
+        runCatching {
+            val verifier = cpClass(loader, "android.util.apk.ApkSignatureVerifier")
+                ?: return@runCatching
+            cpMethods(verifier, "getMinimumSignatureSchemeVersionForTargetSdk").forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:auth:min-scheme-verifier:${method.toGenericString()}",
+                    0,
+                ) { cpSettings(prefs).authCreak }
+            }
+            cpClass(loader, "com.android.apksig.ApkVerifier")?.let { apksig ->
+                cpMethods(apksig, "getMinimumSignatureSchemeVersionForTargetSdk").forEach { method ->
+                    cpHookBeforeConstant(
+                        method,
+                        "hyperchanger:corepatch:auth:min-scheme-apksig:${method.toGenericString()}",
+                        0,
+                    ) { cpSettings(prefs).authCreak }
+                }
+            }
+        }
+        cpInstallVerifyV1Signature(loader, prefs)
+    }
+
+    /**
+     * ApkSignatureVerifier.verifyV1Signature: a "signatures do not match" failure (error -103)
+     * is answered with a SigningDetails built from the previously installed signature, from the
+     * APK's own certificates, or from the fallback certificate, exactly as in HyperCeiler.
+     */
+    private fun cpInstallVerifyV1Signature(loader: ClassLoader, prefs: SharedPreferences) {
+        runCatching {
+            val verifier = cpClass(loader, "android.util.apk.ApkSignatureVerifier")
+                ?: return@runCatching
+            val methods = cpMethods(verifier, "verifyV1Signature")
+            if (methods.isEmpty()) return@runCatching
+            val signingDetailsClass = cpSigningDetailsClass(loader) ?: return@runCatching
+            val signingDetailsCtor = signingDetailsClass
+                .getDeclaredConstructor(Array<Signature>::class.java, Integer.TYPE)
+                .apply { isAccessible = true }
+            val jarCtor = cpClass(loader, "android.util.jar.StrictJarFile")?.let { jarClass ->
+                runCatching {
+                    jarClass.getDeclaredConstructor(
+                        String::class.java,
+                        Boolean::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType,
+                    ).apply { isAccessible = true }
+                }.getOrNull()
+            }
+            val exceptionClass = cpClass(
+                loader,
+                "android.content.pm.PackageParser.PackageParserException",
+            )
+            val errorField = exceptionClass?.let { cpFindField(it, "error") }
+                ?.apply { isAccessible = true }
+            val parseResultClass = cpClass(
+                loader,
+                "android.content.pm.parsing.result.ParseResult",
+            )
+            val withDigestsCtor = cpClass(
+                loader,
+                "android.util.apk.ApkSignatureVerifier.SigningDetailsWithDigests",
+            )?.let { withDigests ->
+                runCatching {
+                    withDigests.getDeclaredConstructor(signingDetailsClass, Map::class.java)
+                        .apply { isAccessible = true }
+                }.getOrNull()
+            }
+            methods.forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:auth:v1:${method.toGenericString()}")
+                    .intercept { chain ->
+                        var thrown: Throwable? = null
+                        val result = try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            thrown = error
+                            null
+                        }
+                        if (!cpSettings(prefs).authCreak) {
+                            if (thrown != null) throw thrown
+                            return@intercept result
+                        }
+                        var parseError: Int? = null
+                        if (thrown == null && result != null && parseResultClass != null &&
+                            parseResultClass.isInstance(result)
+                        ) {
+                            if (cpCall(result, "isError") == true) {
+                                parseError =
+                                    (cpCall(result, "getErrorCode") as? Number)?.toInt()
+                            }
+                        }
+                        val thrownError = if (thrown != null && exceptionClass != null &&
+                            errorField != null
+                        ) {
+                            listOf(thrown, thrown.cause).firstNotNullOfOrNull { error ->
+                                if (error != null && error.javaClass == exceptionClass) {
+                                    runCatching { errorField.getInt(error) }.getOrNull()
+                                } else {
+                                    null
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                        val badCertificates = (thrown != null && thrownError == -103) ||
+                            parseError == -103
+                        if (!badCertificates) {
+                            if (thrown != null) throw thrown
+                            return@intercept result
+                        }
+                        val replacement = runCatching {
+                            cpBuildSigningDetails(
+                                loader, verifier, chain, parseError != null,
+                                signingDetailsCtor, jarCtor, withDigestsCtor, prefs,
+                            )
+                        }.getOrNull()
+                        if (replacement == null) {
+                            if (thrown != null) throw thrown
+                            return@intercept result
+                        }
+                        if (parseError != null) {
+                            val input = chain.getArg(0)
+                            cpCall(input, "reset")
+                            cpCall(input, "success", replacement)
+                        } else {
+                            replacement
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun cpBuildSigningDetails(
+        loader: ClassLoader,
+        verifier: Class<*>,
+        chain: XposedInterface.Chain,
+        parseStyle: Boolean,
+        signingDetailsCtor: Constructor<*>,
+        jarCtor: Constructor<*>?,
+        withDigestsCtor: Constructor<*>?,
+        prefs: SharedPreferences,
+    ): Any {
+        var lastSignatures: Array<Signature>? = null
+        val pathIndex = if (parseStyle) 1 else 0
+        if (cpSettings(prefs).usePreSignature) {
+            runCatching {
+                val application = Class.forName("android.app.ActivityThread", false, loader)
+                    .getDeclaredMethod("currentApplication")
+                    .invoke(null) as? android.app.Application
+                val packageManager = application?.packageManager
+                if (packageManager != null) {
+                    val archive = packageManager.getPackageArchiveInfo(
+                        chain.getArg(pathIndex) as String, 0,
+                    )
+                    if (archive != null) {
+                        val installed = packageManager.getPackageInfo(
+                            archive.packageName,
+                            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES,
+                        )
+                        lastSignatures = installed.signingInfo?.signingCertificateHistory
+                    }
+                }
+            }
+        }
+        if (lastSignatures == null && cpSettings(prefs).digestCreak && jarCtor != null) {
+            runCatching {
+                val jarFile = jarCtor.newInstance(chain.getArg(pathIndex), true, false)
+                val manifestEntry = cpCall(jarFile, "findEntry", "AndroidManifest.xml")
+                val certificates: Any? = if (parseStyle) {
+                    val parsed = cpCallStatic(
+                        verifier, "loadCertificates", chain.getArg(0), jarFile, manifestEntry,
+                    )
+                    if (parsed != null) cpCall(parsed, "getResult") else null
+                } else {
+                    cpCallStatic(verifier, "loadCertificates", jarFile, manifestEntry)
+                }
+                if (certificates != null) {
+                    @Suppress("UNCHECKED_CAST")
+                    lastSignatures = cpCallStatic(
+                        verifier, "convertToSignatures", certificates,
+                    ) as? Array<Signature>
+                }
+            }
+        }
+        val signatures = lastSignatures ?: arrayOf(Signature(corePatchFallbackSignature))
+        var instance: Any = signingDetailsCtor.newInstance(signatures, 1)
+        if (withDigestsCtor != null) {
+            instance = withDigestsCtor.newInstance(instance, null)
+        }
+        return instance
+    }
+
+    // ---- DigestCreakPatch ----------------------------------------------------------
+
+    private fun cpInstallDigestCreak(loader: ClassLoader, prefs: SharedPreferences) {
+        // SigningDetails.checkCapability passes except for PERMISSION (4) and AUTH (16).
+        runCatching {
+            val signingDetails = cpSigningDetailsClass(loader) ?: return@runCatching
+            cpMethods(signingDetails, "checkCapability").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:capability:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val capability = chain.getArg(1) as? Int
+                        if (cpSettings(prefs).digestCreak && capability != null &&
+                            capability != 4 && capability != 16
+                        ) {
+                            true
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+            }
+        }
+        // InstallPackageHelper.doesSignatureMatchForPermissions honors the pre-signature mode.
+        runCatching {
+            val helper = cpClass(loader, "com.android.server.pm.InstallPackageHelper")
+                ?: return@runCatching
+            helper.declaredMethods.filter {
+                it.name == "doesSignatureMatchForPermissions" && it.parameterCount == 3
+            }.forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:match-permissions:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        if (result == false && cpSettings(prefs).usePreSignature) {
+                            val parsedName = chain.getArg(1)?.let {
+                                runCatching { cpCall(it, "getPackageName") }.getOrNull()
+                            } as? String
+                            if (parsedName != null && parsedName == chain.getArg(0)) {
+                                true
+                            } else {
+                                result
+                            }
+                        } else {
+                            result
+                        }
+                    }
+            }
+        }
+        // StrictJarVerifier.verifyBytes returns the APK's own signer chain.
+        runCatching {
+            val verifier = cpClass(loader, "android.util.jar.StrictJarVerifier")
+                ?: return@runCatching
+            val pkcs7Ctor = cpClass(loader, "sun.security.pkcs.PKCS7")?.let { pkcs7 ->
+                runCatching {
+                    pkcs7.getDeclaredConstructor(ByteArray::class.java)
+                        .apply { isAccessible = true }
+                }.getOrNull()
+            }
+            cpMethods(verifier, "verifyBytes").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:verify-bytes:${method.toGenericString()}")
+                    .intercept { chain ->
+                        var thrown: Throwable? = null
+                        val result = try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            thrown = error
+                            null
+                        }
+                        val settings = cpSettings(prefs)
+                        if (settings.digestCreak && !settings.usePreSignature &&
+                            pkcs7Ctor != null
+                        ) {
+                            val chainCertificates = runCatching {
+                                val block = pkcs7Ctor.newInstance(chain.getArg(0))
+                                val infos = cpCall(block, "getSignerInfos") as Array<*>
+                                val info = infos[0]!!
+                                val certificates = cpCall(
+                                    info, "getCertificateChain", block,
+                                ) as List<*>
+                                @Suppress("UNCHECKED_CAST")
+                                (certificates as List<java.security.cert.X509Certificate>)
+                                    .toTypedArray()
+                            }.getOrNull()
+                            if (chainCertificates != null) return@intercept chainCertificates
+                        }
+                        if (thrown != null) throw thrown
+                        result
+                    }
+            }
+        }
+        // System apps may use hidden APIs even without a platform signature.
+        runCatching {
+            val info = cpClass(loader, "android.content.pm.ApplicationInfo")
+                ?: return@runCatching
+            cpMethods(info, "isPackageWhitelistedForHiddenApis").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:hidden-api:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val appInfo = chain.thisObject as? android.content.pm.ApplicationInfo
+                        if (cpSettings(prefs).digestCreak && appInfo != null &&
+                            (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 ||
+                                appInfo.flags and
+                                android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0)
+                        ) {
+                            true
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+            }
+        }
+        // KeySetManagerService upgrade key set checks pass during preparePackage.
+        runCatching {
+            val manager = cpClass(loader, "com.android.server.pm.KeySetManagerService")
+                ?: return@runCatching
+            cpMethods(manager, "shouldCheckUpgradeKeySetLocked").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:keyset-should:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        if (cpSettings(prefs).digestCreak &&
+                            Thread.currentThread().stackTrace.any {
+                                it.methodName.startsWith("preparePackage")
+                            }
+                        ) {
+                            corePatchKeySetBypass.set(true)
+                            true
+                        } else {
+                            corePatchKeySetBypass.set(false)
+                            result
+                        }
+                    }
+            }
+            cpMethods(manager, "checkUpgradeKeySetLocked").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:digest:keyset-check:${method.toGenericString()}")
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        if (cpSettings(prefs).digestCreak &&
+                            corePatchKeySetBypass.get() == true
+                        ) {
+                            true
+                        } else {
+                            result
+                        }
+                    }
+            }
+        }
+    }
+
+    // ---- SharedUserPatch -----------------------------------------------------------
+
+    private fun cpInstallSharedUser(loader: ClassLoader, prefs: SharedPreferences) {
+        runCatching {
+            val reconcile = cpClass(loader, "com.android.server.pm.ReconcilePackageUtils")
+                ?: return@runCatching
+            reconcile.declaredMethods.filter { it.name == "reconcilePackages" }
+                .forEach { deoptimize(it) }
+            if (cpSettings(prefs).sharedUser) {
+                runCatching {
+                    val field = reconcile.getDeclaredField(
+                        "ALLOW_NON_PRELOADS_SYSTEM_SHAREDUIDS",
+                    )
+                    field.isAccessible = true
+                    val accessFlags = Field::class.java.getDeclaredField("accessFlags")
+                    accessFlags.isAccessible = true
+                    accessFlags.setInt(field, accessFlags.getInt(field) and Modifier.FINAL.inv())
+                    field.set(null, true)
+                }.onFailure { error ->
+                    btm.m.os4.systemuihook.HookModuleLogger.log(
+                        this, Log.WARN, TAG,
+                        "CorePatch ALLOW_NON_PRELOADS_SYSTEM_SHAREDUIDS write failed", error,
+                    )
+                }
+            }
+        }
+        runCatching {
+            val signingDetails = cpSigningDetailsClass(loader) ?: return@runCatching
+            cpMethods(signingDetails, "hasCommonAncestor").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:shared:ancestor:${method.toGenericString()}")
+                    .intercept { chain ->
+                        if (cpSettings(prefs).sharedUser &&
+                            Thread.currentThread().stackTrace.any {
+                                it.methodName == "verifySignatures"
+                            }
+                        ) {
+                            true
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+            }
+            val utils = cpClass(loader, "com.android.server.pm.PackageManagerServiceUtils")
+                ?: return@runCatching
+            utils.declaredMethods.filter { it.name == "verifySignatures" }
+                .forEach { deoptimize(it) }
+            utils.declaredMethods.filter {
+                it.name == "verifySignatures" &&
+                    it.returnType == Boolean::class.javaPrimitiveType
+            }.forEach { method ->
+                cpHookBeforeConstant(
+                    method,
+                    "hyperchanger:corepatch:shared:verify-signatures:${method.toGenericString()}",
+                    false,
+                ) { cpSettings(prefs).authCreak }
+            }
+        }
+        runCatching {
+            val sharedUserSetting = cpClass(loader, "com.android.server.pm.SharedUserSetting")
+                ?: return@runCatching
+            cpMethods(sharedUserSetting, "removePackage").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:shared:remove:${method.toGenericString()}")
+                    .intercept { chain ->
+                        if (cpSettings(prefs).sharedUser) {
+                            runCatching {
+                                cpSharedUserFixup(chain.thisObject!!, chain.getArg(0), true)
+                            }
+                        }
+                        chain.proceed()
+                    }
+            }
+            cpMethods(sharedUserSetting, "addPackage").forEach { method ->
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:corepatch:shared:add:${method.toGenericString()}")
+                    .intercept { chain ->
+                        if (cpSettings(prefs).sharedUser) {
+                            runCatching {
+                                cpSharedUserFixup(chain.thisObject!!, chain.getArg(0), false)
+                            }
+                        }
+                        chain.proceed()
+                    }
+            }
+        }
+    }
+
+    private fun cpSigningDetailsOf(owner: Any): Any? {
+        val signatures = cpField(owner, "signatures") ?: return null
+        return cpField(signatures, "mSigningDetails")
+    }
+
+    private fun cpSetSigningDetailsOf(owner: Any, signingDetails: Any) {
+        val signatures = cpField(owner, "signatures") ?: return
+        cpSetField(signatures, "mSigningDetails", signingDetails)
+    }
+
+    private fun cpMergeLineage(self: Any, other: Any): Any? =
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            cpCall(self, "mergeLineageWith", other, 2)
+        } else {
+            cpCall(self, "mergeLineageWith", other)
+        }
+
+    /**
+     * Keeps a shared user's signing lineage usable when a member package is added or removed:
+     * if no remaining package is compatible with the current lineage, the first remaining
+     * package's lineage (merged with the others) replaces it. System shared users are skipped.
+     */
+    private fun cpSharedUserFixup(sharedUser: Any, target: Any?, removing: Boolean) {
+        val flags = (cpField(sharedUser, "uidFlags") as? Number)?.toInt() ?: return
+        if (flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return
+        if (target == null) return
+        var seen = false
+        val sharedSignature = cpSigningDetailsOf(sharedUser) ?: return
+        var newSignature: Any? = null
+        val packages = cpField(sharedUser, "mPackages")
+            ?: cpField(sharedUser, "packages")
+            ?: return
+        val size = (cpCall(packages, "size") as? Number)?.toInt() ?: return
+        for (index in 0 until size) {
+            var pkg = cpCall(packages, "valueAt", index) ?: continue
+            if (target == pkg) {
+                seen = true
+                if (removing) continue
+                pkg = target
+            }
+            val packageSignature = cpSigningDetailsOf(pkg) ?: continue
+            val compatible =
+                cpCallOrigin(packageSignature, "checkCapability", sharedSignature, 0) == true ||
+                    cpCallOrigin(sharedSignature, "checkCapability", packageSignature, 0) == true
+            if (compatible) return
+            newSignature = if (newSignature == null) {
+                packageSignature
+            } else {
+                cpMergeLineage(newSignature, packageSignature) ?: newSignature
+            }
+        }
+        if (!seen || newSignature == null) return
+        btm.m.os4.systemuihook.HookModuleLogger.log(
+            this, Log.WARN, TAG,
+            "CorePatch updating signature in sharedUser during " +
+                (if (removing) "remove" else "add") + ": " + sharedUser,
+        )
+        cpSetSigningDetailsOf(sharedUser, newSignature)
     }
 
     /** True when a headset is currently connected, used by the headset-only volume mode. */
