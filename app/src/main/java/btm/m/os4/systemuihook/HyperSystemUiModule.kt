@@ -9,12 +9,17 @@ import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
 import btm.m.os4.systemuihook.nfc.NfcHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.wallet.WalletHooks
+import btm.m.os4.systemuihook.installer.InstallerAppHooks
+import btm.m.os4.systemuihook.installer.InstallerIntentAnalyzer
+import btm.m.os4.systemuihook.installer.InstallerRedirector
+import btm.m.os4.systemuihook.installer.readInstallerSettings
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterRootDiagnostics
 
 import btm.m.os4.systemuihook.framework.readCorePatchSettings
 import android.content.pm.Signature
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Constructor
+import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
@@ -48,6 +53,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -1037,6 +1043,234 @@ class HyperSystemUiModule : XposedModule() {
         }.onFailure { error ->
             btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install CorePatch hooks", error)
         }
+
+        // ---- Installer redirect (ported from InxLocker) ----
+        runCatching {
+            installInstallerFrameworkHooks(loader, prefs)
+        }.onFailure { error ->
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install installer framework hooks", error)
+        }
+    }
+
+    // ---- Installer redirect (ported from InxLocker, GPL-3.0) -------------------------
+    // InxLocker's system-server hooks: ActivityStarter intent redirection, the
+    // PackageInstallerSession permission fix (Android 14+) and the ColorOS ADB intercept
+    // bypass. Settings are read live from the remote preferences on every call, like the
+    // original's PrefsProvider cache. The shared intent decision/mutation logic lives in
+    // installer/InstallerRedirect.kt and is also used by the app-process hooks.
+
+    private val installerFixingPermissions = ThreadLocal<Boolean>()
+
+    private fun installInstallerFrameworkHooks(loader: ClassLoader, prefs: SharedPreferences) {
+        installInstallerActivityStarterHook(loader, prefs)
+        installInstallerSessionHooks(loader, prefs)
+        installInstallerColorOsBypassHooks(loader, prefs)
+    }
+
+    private fun installerDebugLogger(prefs: SharedPreferences, source: String): (String) -> Unit {
+        return if (readInstallerSettings(prefs).enableDebugLog) {
+            { message -> HookModuleLogger.log(this, Log.INFO, TAG, "$source: $message") }
+        } else {
+            {}
+        }
+    }
+
+    private fun handleInstallerIntent(
+        intent: Intent?,
+        prefs: SharedPreferences,
+        source: String,
+        onRedirect: (() -> Unit)? = null,
+    ) {
+        if (intent == null) return
+        val settings = readInstallerSettings(prefs)
+        if (!settings.redirectConfigured) return
+        if (!InstallerIntentAnalyzer.shouldRedirect(intent, settings)) return
+        InstallerRedirector.redirect(intent, settings, installerDebugLogger(prefs, source))
+        onRedirect?.invoke()
+    }
+
+    private fun installInstallerActivityStarterHook(loader: ClassLoader, prefs: SharedPreferences) {
+        val targetClassName = if (Build.VERSION.SDK_INT >= 29) {
+            "com.android.server.wm.ActivityStarter"
+        } else {
+            "com.android.server.am.ActivityStarter"
+        }
+        val targetClass = runCatching { loader.loadClass(targetClassName) }.getOrNull() ?: return
+        if (Build.VERSION.SDK_INT >= 28) {
+            runCatching {
+                val method = targetClass.getDeclaredMethod("execute")
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:installer:starter_execute")
+                    .intercept { chain ->
+                        runCatching {
+                            val thisObj = chain.thisObject
+                            if (thisObj != null) {
+                                val requestField = installerFindField(thisObj.javaClass, "mRequest")
+                                val requestObject = requestField?.get(thisObj)
+                                val intentField = requestObject?.let {
+                                    installerFindField(it.javaClass, "intent")
+                                }
+                                val intent = intentField?.get(requestObject) as? Intent
+                                handleInstallerIntent(intent, prefs, "ActivityStarter.execute") {
+                                    intent?.let { intentField.set(requestObject, it) }
+                                }
+                            }
+                        }.onFailure { error ->
+                            HookModuleLogger.log(this, Log.ERROR, TAG, "ActivityStarter.execute hook error", error)
+                        }
+                        chain.proceed()
+                    }
+            }.onFailure { error ->
+                HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ActivityStarter.execute", error)
+            }
+        } else {
+            runCatching {
+                val method = targetClass.declaredMethods.firstOrNull {
+                    it.name == "startActivityMayWait"
+                } ?: return@runCatching
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:installer:starter_may_wait")
+                    .intercept { chain ->
+                        runCatching {
+                            val args = chain.args
+                            val intentIndex = args.indexOfFirst { it is Intent }
+                            if (intentIndex != -1) {
+                                handleInstallerIntent(
+                                    args[intentIndex] as Intent,
+                                    prefs,
+                                    "ActivityStarter.startActivityMayWait",
+                                )
+                            }
+                        }.onFailure { error ->
+                            HookModuleLogger.log(this, Log.ERROR, TAG, "ActivityStarter.startActivityMayWait hook error", error)
+                        }
+                        chain.proceed()
+                    }
+            }.onFailure { error ->
+                HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ActivityStarter.startActivityMayWait", error)
+            }
+        }
+    }
+
+    private fun installInstallerSessionHooks(loader: ClassLoader, prefs: SharedPreferences) {
+        if (Build.VERSION.SDK_INT < 34) return
+        val sessionClass = runCatching {
+            loader.loadClass("com.android.server.pm.PackageInstallerSession")
+        }.getOrNull() ?: return
+        runCatching {
+            val method = sessionClass.declaredMethods.firstOrNull {
+                it.name == "generateInfoInternal"
+            } ?: return@runCatching
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:installer:pm_generate_info")
+                .intercept { chain ->
+                    if (readInstallerSettings(prefs).fixPermissions) {
+                        installerFixingPermissions.set(true)
+                    }
+                    val result = chain.proceed()
+                    if (installerFixingPermissions.get() == true) {
+                        installerFixingPermissions.set(false)
+                        runCatching {
+                            if (result != null) {
+                                val infoClass = result.javaClass
+                                val pathField = infoClass.getDeclaredField("resolvedBaseCodePath")
+                                    .apply { isAccessible = true }
+                                val currentPath = pathField.get(result) as? String
+                                if (currentPath.isNullOrEmpty()) {
+                                    val baseFile = chain.thisObject?.let { thisObj ->
+                                        installerFindField(thisObj.javaClass, "mResolvedBaseFile")
+                                            ?.get(thisObj) as? File
+                                    }
+                                    if (baseFile != null) {
+                                        pathField.set(result, baseFile.absolutePath)
+                                        HookModuleLogger.log(
+                                            this, Log.INFO, TAG,
+                                            "Installer permission fix patched session path: ${baseFile.absolutePath}",
+                                        )
+                                    }
+                                }
+                            }
+                        }.onFailure { error ->
+                            HookModuleLogger.log(this, Log.ERROR, TAG, "generateInfoInternal path patch failed", error)
+                        }
+                    }
+                    result
+                }
+        }.onFailure { error ->
+            HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook PackageInstallerSession.generateInfoInternal", error)
+        }
+
+        val ctxImplClass = runCatching { loader.loadClass("android.app.ContextImpl") }.getOrNull()
+            ?: return
+        runCatching {
+            val method = ctxImplClass.getDeclaredMethod(
+                "checkCallingOrSelfPermission",
+                String::class.java,
+            )
+            hook(method)
+                .setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:installer:pm_check_permission")
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    if (installerFixingPermissions.get() == true &&
+                        chain.getArg(0) as? String == "android.permission.READ_INSTALLED_SESSION_PATHS"
+                    ) {
+                        0
+                    } else {
+                        result
+                    }
+                }
+        }.onFailure { error ->
+            HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ContextImpl.checkCallingOrSelfPermission", error)
+        }
+    }
+
+    private fun installInstallerColorOsBypassHooks(loader: ClassLoader, prefs: SharedPreferences) {
+        val targetClass = runCatching {
+            loader.loadClass("com.android.server.pm.OplusPackageInstallInterceptManager")
+        }.getOrNull() ?: return
+        val methodNames = listOf(
+            "handleForAdbSessionInstaller",
+            "allowInterceptAdbInstallInInstallStage",
+            "allowInterceptSilentInstallerInStallStage",
+        )
+        for (methodName in methodNames) {
+            runCatching {
+                val method = targetClass.declaredMethods.firstOrNull {
+                    it.name == methodName &&
+                        it.returnType == Boolean::class.javaPrimitiveType
+                } ?: return@runCatching
+                hook(method)
+                    .setExceptionMode(ExceptionMode.PROTECTIVE)
+                    .setId("hyperchanger:installer:coloros_bypass_$methodName")
+                    .intercept { chain ->
+                        if (readInstallerSettings(prefs).bypassColorosAdbIntercept) {
+                            false
+                        } else {
+                            chain.proceed()
+                        }
+                    }
+            }.onFailure { error ->
+                HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ColorOS $methodName", error)
+            }
+        }
+    }
+
+    private fun installerFindField(clazz: Class<*>, name: String): Field? {
+        var current: Class<*>? = clazz
+        while (current != null) {
+            try {
+                val field = current.getDeclaredField(name)
+                field.isAccessible = true
+                return field
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
     }
 
     // ---- CorePatch helpers (ported from HyperCeiler's CorePatchHelper) -------------
@@ -2004,6 +2238,9 @@ class HyperSystemUiModule : XposedModule() {
                 applyMiniPlayerMaterial(view, miniPlayerAppearance(getRemotePreferences(REMOTE_PREFERENCE_GROUP)), loader)
             }
         }.onFailure { HookModuleLogger.log(this, android.util.Log.ERROR, "HyperMusicCover", "Runtime installation failed in ${param.packageName}", it) }
+        runCatching {
+            InstallerAppHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+        }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install installer app hooks", error) }
         if (param.packageName == "com.xiaomi.trustservice") {
             val preferences = getRemotePreferences(REMOTE_PREFERENCE_GROUP)
             if (preferences.isEnvironmentDetectionEnabled() && preferences.getBoolean(KEY_TRUSTSERVICE_DIAGNOSTICS, false)) {
