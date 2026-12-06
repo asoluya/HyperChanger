@@ -4,6 +4,7 @@ package btm.m.os4.systemuihook
 
 import android.content.Context
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationExpansionPreset
+import btm.m.os4.systemuihook.securitycenter.completeSecurityCenterOtherPreset
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationWidgetPreset
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationRefractionPreset
 import io.github.libxposed.service.XposedService
@@ -139,6 +140,7 @@ object ModulePresetCodec {
                 completeWidgetGlassPreset(values)
                 completeWidgetPreset(values)
                 completePowerBatteryPreset(values)
+                completeSecurityCenterOtherPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)
                 completeSettingsTitleBarBlurPreset(values)
@@ -274,6 +276,7 @@ object ModulePresetCodec {
                 completeWidgetGlassPreset(values)
                 completeWidgetPreset(values)
                 completePowerBatteryPreset(values)
+                completeSecurityCenterOtherPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)
                 completeSettingsTitleBarBlurPreset(values)
@@ -414,6 +417,7 @@ object ModulePresetCodec {
                 completeWidgetGlassPreset(values)
                 completeWidgetPreset(values)
                 completePowerBatteryPreset(values)
+                completeSecurityCenterOtherPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)
                 completeSettingsTitleBarBlurPreset(values)
