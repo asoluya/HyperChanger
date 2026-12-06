@@ -1888,7 +1888,19 @@ class HyperSystemUiModule : XposedModule() {
                         ) {
                             true
                         } else {
-                            chain.proceed()
+                            // Exception isolation: deny the capability (fail
+                            // closed) instead of letting an original-method
+                            // failure kill system_server.
+                            try {
+                                chain.proceed()
+                            } catch (error: Throwable) {
+                                btm.m.os4.systemuihook.HookModuleLogger.log(
+                                    this, Log.ERROR, TAG,
+                                    "CorePatch checkCapability original threw; denying capability",
+                                    error,
+                                )
+                                false
+                            }
                         }
                     }
             }
@@ -1904,8 +1916,22 @@ class HyperSystemUiModule : XposedModule() {
                     .setExceptionMode(ExceptionMode.PROTECTIVE)
                     .setId("hyperchanger:corepatch:digest:match-permissions:${method.toGenericString()}")
                     .intercept { chain ->
-                        val result = chain.proceed()
-                        if (result == false && cpSettings(prefs).usePreSignature) {
+                        // Exception isolation: a failed original call establishes
+                        // no signature match, so fail closed with false instead of
+                        // letting the failure kill system_server.
+                        val result = try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            btm.m.os4.systemuihook.HookModuleLogger.log(
+                                this, Log.ERROR, TAG,
+                                "CorePatch doesSignatureMatchForPermissions original threw; treating as no match",
+                                error,
+                            )
+                            null
+                        }
+                        if (result == null) {
+                            false
+                        } else if (result == false && cpSettings(prefs).usePreSignature) {
                             val parsedName = chain.getArg(1)?.let {
                                 runCatching { cpCall(it, "getPackageName") }.getOrNull()
                             } as? String
@@ -1995,12 +2021,29 @@ class HyperSystemUiModule : XposedModule() {
                     .setExceptionMode(ExceptionMode.PROTECTIVE)
                     .setId("hyperchanger:corepatch:digest:keyset-should:${method.toGenericString()}")
                     .intercept { chain ->
-                        val result = chain.proceed()
-                        if (cpSettings(prefs).digestCreak &&
-                            Thread.currentThread().stackTrace.any {
-                                it.methodName.startsWith("preparePackage")
-                            }
-                        ) {
+                        val inPreparePackage = Thread.currentThread().stackTrace.any {
+                            it.methodName.startsWith("preparePackage")
+                        }
+                        // Exception isolation: an original-method failure here must not
+                        // take system_server down mid-install. On failure the key set
+                        // check still runs (its own hook fails closed), unless the
+                        // digest bypass is armed, which passes exactly as on the
+                        // success path.
+                        val result = try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            btm.m.os4.systemuihook.HookModuleLogger.log(
+                                this, Log.ERROR, TAG,
+                                "CorePatch shouldCheckUpgradeKeySetLocked original threw; isolating",
+                                error,
+                            )
+                            null
+                        }
+                        if (result == null) {
+                            val armed = cpSettings(prefs).digestCreak && inPreparePackage
+                            corePatchKeySetBypass.set(armed)
+                            true
+                        } else if (cpSettings(prefs).digestCreak && inPreparePackage) {
                             corePatchKeySetBypass.set(true)
                             true
                         } else {
@@ -2014,13 +2057,29 @@ class HyperSystemUiModule : XposedModule() {
                     .setExceptionMode(ExceptionMode.PROTECTIVE)
                     .setId("hyperchanger:corepatch:digest:keyset-check:${method.toGenericString()}")
                     .intercept { chain ->
-                        val result = chain.proceed()
+                        // Exception isolation: the original method NPEs on packages
+                        // whose upgrade key set array is null (observed on device:
+                        // KeySetManagerService.checkUpgradeKeySetLocked:389 during
+                        // preparePackage), killing system_server and the install.
+                        // Pass only in the armed bypass state, where this hook
+                        // discards the original result anyway; otherwise fail
+                        // closed so PMS rejects this one install instead.
+                        val result = try {
+                            chain.proceed()
+                        } catch (error: Throwable) {
+                            btm.m.os4.systemuihook.HookModuleLogger.log(
+                                this, Log.ERROR, TAG,
+                                "CorePatch checkUpgradeKeySetLocked original threw; isolating",
+                                error,
+                            )
+                            null
+                        }
                         if (cpSettings(prefs).digestCreak &&
                             corePatchKeySetBypass.get() == true
                         ) {
                             true
                         } else {
-                            result
+                            result ?: false
                         }
                     }
             }
@@ -2067,7 +2126,19 @@ class HyperSystemUiModule : XposedModule() {
                         ) {
                             true
                         } else {
-                            chain.proceed()
+                            // Exception isolation: no established common
+                            // ancestor means false (fail closed), not a dead
+                            // system_server.
+                            try {
+                                chain.proceed()
+                            } catch (error: Throwable) {
+                                btm.m.os4.systemuihook.HookModuleLogger.log(
+                                    this, Log.ERROR, TAG,
+                                    "CorePatch hasCommonAncestor original threw; treating as no common ancestor",
+                                    error,
+                                )
+                                false
+                            }
                         }
                     }
             }
