@@ -52,7 +52,7 @@ jobs:
         env:
           ORG_GRADLE_PROJECT_releaseStorePassword: ci-ephemeral-store
           ORG_GRADLE_PROJECT_releaseKeyAlias: hyperchanger
-          ORG_GRADLE_PROJECT_releaseKeyPassword: ci-ephemeral-key
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ci-ephemeral-store
         run: |
           set -euo pipefail
           # Fork build: ephemeral CI keystore; artifact is re-signed locally with the fixed owner key.
@@ -61,7 +61,7 @@ jobs:
           trap 'rm -f -- "$ORG_GRADLE_PROJECT_releaseStoreFile"' EXIT
           keytool -genkeypair -keystore "$ORG_GRADLE_PROJECT_releaseStoreFile" \
             -alias hyperchanger -keyalg RSA -keysize 2048 -validity 3650 \
-            -storepass ci-ephemeral-store -keypass ci-ephemeral-key \
+            -storepass ci-ephemeral-store -keypass ci-ephemeral-store \
             -dname "CN=HyperChanger CI, O=asoluya, C=CN"
           test -s "$ORG_GRADLE_PROJECT_releaseStoreFile"
 
