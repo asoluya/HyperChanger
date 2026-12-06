@@ -381,7 +381,7 @@ private enum class PageId {
     SYSTEM_FRAMEWORK, FRAMEWORK_FREEFORM, FRAMEWORK_VOLUME, FRAMEWORK_FEATURES, FRAMEWORK_SCREENSHOT, FRAMEWORK_CORE_PATCH,
     DEVICE_PROFILE,
     DEVICE_PROFILE_PRESETS, DEVICE_PROFILE_CLOUD_PRESETS, CUSTOM_DEPTH_WALLPAPER, LOCKSCREEN_CLOCK_FONT_LIBRARY,
-    SETTINGS_FLOATING_SEARCH_PARAMETERS, SETTINGS_APPEARANCE_HOME, SETTINGS_APPEARANCE_DEVICE, SETTINGS_ENTRY_LABELS, SETTINGS_ENTRY_ICONS, SETTINGS_ENTRY_APPEARANCE, THEME_AND_COLOR, TUTORIAL_DEVICE_CARD, ABOUT, LICENSE, LANGUAGE, DONATE, OPEN, CONTRIBUTORS,
+    SETTINGS_FLOATING_SEARCH_PARAMETERS, SETTINGS_APPEARANCE_HOME, SETTINGS_APPEARANCE_DEVICE, SETTINGS_ENTRY_LABELS, SETTINGS_ENTRY_ICONS, SETTINGS_ENTRY_APPEARANCE, THEME_AND_COLOR, TUTORIAL_DEVICE_CARD, ABOUT, LICENSE, LANGUAGE, OPEN, CONTRIBUTORS,
     LEGAL_DISCLAIMER, LEGAL_PRIVACY, LEGAL_USER_AGREEMENT,
     SOFTWARE_UPDATE, UPDATE_LOG,
     REAR_SCREEN, REAR_SCREEN_GENERAL, REAR_SCREEN_AI_THEME, REAR_SCREEN_MUSIC_SECTION, REAR_SCREEN_SHELL, REAR_CUSTOM_CENTER, REAR_MUSIC_APPS, REAR_SWIPE_APP, REAR_MINI_PLAYER,
@@ -935,7 +935,6 @@ private fun moduleSettingsSearchItems(): List<CategorySearchItem> {
         entry("软件更新", "软件更新", information, PageId.SOFTWARE_UPDATE, "软件 应用 更新 update software upgrade"),
         entry("更新日志", "更新日志", information, PageId.UPDATE_LOG, "更新 日志 changelog release notes"),
         entry("contributors", "贡献者", information, PageId.CONTRIBUTORS, "贡献者 contributors"),
-        entry("捐赠", "捐赠", information, PageId.DONATE, "捐赠 支持 donate support"),
         entry("开源代码声明", "开源代码声明", information, PageId.OPEN, "开源 致谢 open source acknowledgements"),
         entry("隐私政策", "隐私政策", information, PageId.LEGAL_PRIVACY, "隐私 政策 privacy policy"),
         entry("用户协议", "用户协议", information, PageId.LEGAL_USER_AGREEMENT, "用户 协议 user agreement terms"),
@@ -4253,7 +4252,6 @@ private fun SettingsHome(
             Group(tr("模块信息", "模块信息")) {
                 SharedViewArrowPreference(title = tr("\u5173\u4e8e", "\u5173\u4e8e"), onClick = { open(PageId.ABOUT) })
                 SharedViewArrowPreference(title = tr("\u8f6f\u4ef6\u66f4\u65b0", "\u8f6f\u4ef6\u66f4\u65b0"), onClick = { open(PageId.SOFTWARE_UPDATE) })
-                SharedViewArrowPreference(title = tr("\u6350\u8d60", "\u6350\u8d60"), onClick = { open(PageId.DONATE) })
             }
         }
     }
@@ -6999,7 +6997,6 @@ private fun Detail(
         PageId.DISCLAIMER -> Disclaimer(back, captcha)
         PageId.LICENSE -> License(back)
         PageId.LANGUAGE -> LanguagePage(back)
-        PageId.DONATE -> Donate(back)
         PageId.OPEN -> OpenSource(back)
         PageId.CONTRIBUTORS -> Contributors(back)
         PageId.REAR_SCREEN -> RearScreen(openPage, back)
@@ -16262,13 +16259,6 @@ private fun OsMissingDialog(show: Boolean, seconds: Int, preview: Boolean, onExi
 @Composable
 private fun Disclaimer(back: () -> Unit, captcha: String) {
     LegalDocumentPage(LegalPage.DISCLAIMER, captcha = captcha, showVerificationCode = true, back = back)
-}
-
-@Composable
-private fun Donate(back: () -> Unit) = AppPage(tr("\u6350\u8d60", "\u6350\u8d60"), back) { padding, scroll ->
-    AppList(padding, scroll, 28) {
-        item { Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Image(painterResource(R.drawable.btm_m_avatar), "btm_m", Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape), contentScale = ContentScale.Crop); Text("btm_m", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) } }
-    }
 }
 
 private const val CONTRIBUTORS_URL = "https://raw.githubusercontent.com/asoluya/HyperChanger/main/contributors.json"
