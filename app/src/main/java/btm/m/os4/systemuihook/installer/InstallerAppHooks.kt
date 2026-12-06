@@ -26,6 +26,12 @@ internal class InstallerAppHooks(private val module: XposedModule) {
         hookStartActivity(classLoader, preferences)
         hookActivityStartActivity(classLoader, preferences)
         hookActivityStartActivityForResult(classLoader, preferences)
+        InstallerDiag.log(module, preferences) {
+            val process = runCatching { android.app.Application.getProcessName() }.getOrNull()
+            val settings = readInstallerSettings(preferences)
+            "app hooks installed package=${param.packageName} process=$process " +
+                "settings {${InstallerDiag.settingsSummary(settings)}}"
+        }
     }
 
     private fun hookStartActivity(classLoader: ClassLoader, preferences: SharedPreferences) {
@@ -45,6 +51,7 @@ internal class InstallerAppHooks(private val module: XposedModule) {
                     }
                     chain.proceed()
                 }
+            InstallerDiag.log(module, preferences) { "hooked ContextWrapper.startActivity" }
         }.onFailure { error ->
             HookModuleLogger.log(module, Log.ERROR, TAG, "Could not hook ContextWrapper.startActivity", error)
         }
@@ -67,6 +74,7 @@ internal class InstallerAppHooks(private val module: XposedModule) {
                     }
                     chain.proceed()
                 }
+            InstallerDiag.log(module, preferences) { "hooked Activity.startActivity" }
         }.onFailure { error ->
             HookModuleLogger.log(module, Log.ERROR, TAG, "Could not hook Activity.startActivity", error)
         }
@@ -96,6 +104,7 @@ internal class InstallerAppHooks(private val module: XposedModule) {
                     }
                     chain.proceed()
                 }
+            InstallerDiag.log(module, preferences) { "hooked Activity.startActivityForResult" }
         }.onFailure { error ->
             HookModuleLogger.log(module, Log.ERROR, TAG, "Could not hook Activity.startActivityForResult", error)
         }
@@ -107,11 +116,33 @@ internal class InstallerAppHooks(private val module: XposedModule) {
         source: String,
     ) {
         val settings = readInstallerSettings(preferences)
-        if (!settings.redirectConfigured) return
-        if (!InstallerIntentAnalyzer.shouldRedirect(intent, settings)) return
-        val logger: (String) -> Unit = {}
+        val relevant = InstallerDiag.enabled(preferences) &&
+            InstallerDiag.isInstallRelevant(intent)
+        if (relevant) {
+            InstallerDiag.log(module, preferences) {
+                "[$source] intent {${InstallerDiag.intentSummary(intent)}} " +
+                    "settings {${InstallerDiag.settingsSummary(settings)}}"
+            }
+        }
+        if (!settings.redirectConfigured) {
+            if (relevant) {
+                InstallerDiag.log(module, preferences) { "[$source] verdict SKIP not-configured" }
+            }
+            return
+        }
+        val decision = InstallerIntentAnalyzer.evaluate(intent, settings)
+        if (relevant) {
+            InstallerDiag.log(module, preferences) { "[$source] verdict $decision" }
+        }
+        if (decision != InstallerIntentAnalyzer.Decision.REDIRECT) return
+        val logger = InstallerDiag.logger(module, preferences, source)
         logger("Processing intent $intent")
         InstallerRedirector.redirect(intent, settings, logger)
+        if (relevant) {
+            InstallerDiag.log(module, preferences) {
+                "[$source] after redirect {${InstallerDiag.intentSummary(intent)}}"
+            }
+        }
     }
 
     private companion object {

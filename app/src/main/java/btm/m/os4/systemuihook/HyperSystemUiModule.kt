@@ -13,6 +13,7 @@ import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.wallet.WalletHooks
 import btm.m.os4.systemuihook.hypermusiccover.next.HotReloadEntry
 import btm.m.os4.systemuihook.installer.InstallerAppHooks
+import btm.m.os4.systemuihook.installer.InstallerDiag
 import btm.m.os4.systemuihook.installer.InstallerIntentAnalyzer
 import btm.m.os4.systemuihook.installer.InstallerRedirector
 import btm.m.os4.systemuihook.installer.readInstallerSettings
@@ -1068,13 +1069,21 @@ class HyperSystemUiModule : XposedModule() {
     private val installerFixingPermissions = ThreadLocal<Boolean>()
 
     private fun installInstallerFrameworkHooks(loader: ClassLoader, prefs: SharedPreferences) {
+        InstallerDiag.log(this, prefs) {
+            val settings = readInstallerSettings(prefs)
+            val nativeInstaller = runCatching {
+                readFrameworkPreferences(prefs).nativeInstaller
+            }.getOrDefault(false)
+            "installing installer framework hooks (system_server path); " +
+                "settings {${InstallerDiag.settingsSummary(settings)}} " +
+                "fwNativeInstaller=$nativeInstaller"
+        }
         installInstallerActivityStarterHook(loader, prefs)
         installInstallerSessionHooks(loader, prefs)
     }
 
-    private fun installerDebugLogger(prefs: SharedPreferences, source: String): (String) -> Unit {
-        return {}
-    }
+    private fun installerDebugLogger(prefs: SharedPreferences, source: String): (String) -> Unit =
+        InstallerDiag.logger(this, prefs, source)
 
     private fun handleInstallerIntent(
         intent: Intent?,
@@ -1084,9 +1093,30 @@ class HyperSystemUiModule : XposedModule() {
     ) {
         if (intent == null) return
         val settings = readInstallerSettings(prefs)
-        if (!settings.redirectConfigured) return
-        if (!InstallerIntentAnalyzer.shouldRedirect(intent, settings)) return
+        val relevant = InstallerDiag.enabled(prefs) && InstallerDiag.isInstallRelevant(intent)
+        if (relevant) {
+            InstallerDiag.log(this, prefs) {
+                "[$source] intent {${InstallerDiag.intentSummary(intent)}} " +
+                    "settings {${InstallerDiag.settingsSummary(settings)}}"
+            }
+        }
+        if (!settings.redirectConfigured) {
+            if (relevant) {
+                InstallerDiag.log(this, prefs) { "[$source] verdict SKIP not-configured" }
+            }
+            return
+        }
+        val decision = InstallerIntentAnalyzer.evaluate(intent, settings)
+        if (relevant) {
+            InstallerDiag.log(this, prefs) { "[$source] verdict $decision" }
+        }
+        if (decision != InstallerIntentAnalyzer.Decision.REDIRECT) return
         InstallerRedirector.redirect(intent, settings, installerDebugLogger(prefs, source))
+        if (relevant) {
+            InstallerDiag.log(this, prefs) {
+                "[$source] after redirect {${InstallerDiag.intentSummary(intent)}}"
+            }
+        }
         onRedirect?.invoke()
     }
 
@@ -1096,7 +1126,13 @@ class HyperSystemUiModule : XposedModule() {
         } else {
             "com.android.server.am.ActivityStarter"
         }
-        val targetClass = runCatching { loader.loadClass(targetClassName) }.getOrNull() ?: return
+        val targetClass = runCatching { loader.loadClass(targetClassName) }.getOrNull()
+        if (targetClass == null) {
+            InstallerDiag.log(this, prefs) {
+                "ActivityStarter class $targetClassName NOT FOUND; starter hook skipped"
+            }
+            return
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             runCatching {
                 val method = targetClass.getDeclaredMethod("execute")
@@ -1122,6 +1158,7 @@ class HyperSystemUiModule : XposedModule() {
                         }
                         chain.proceed()
                     }
+                InstallerDiag.log(this, prefs) { "hooked ${targetClass.name}.execute" }
             }.onFailure { error ->
                 HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ActivityStarter.execute", error)
             }
@@ -1149,6 +1186,9 @@ class HyperSystemUiModule : XposedModule() {
                         }
                         chain.proceed()
                     }
+                InstallerDiag.log(this, prefs) {
+                    "hooked ${targetClass.name}.startActivityMayWait"
+                }
             }.onFailure { error ->
                 HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ActivityStarter.startActivityMayWait", error)
             }
@@ -1156,10 +1196,21 @@ class HyperSystemUiModule : XposedModule() {
     }
 
     private fun installInstallerSessionHooks(loader: ClassLoader, prefs: SharedPreferences) {
-        if (Build.VERSION.SDK_INT < 34) return
+        if (Build.VERSION.SDK_INT < 34) {
+            InstallerDiag.log(this, prefs) {
+                "session hooks skipped: SDK ${Build.VERSION.SDK_INT} < 34"
+            }
+            return
+        }
         val sessionClass = runCatching {
             loader.loadClass("com.android.server.pm.PackageInstallerSession")
-        }.getOrNull() ?: return
+        }.getOrNull()
+        if (sessionClass == null) {
+            InstallerDiag.log(this, prefs) {
+                "PackageInstallerSession class NOT FOUND; session hooks skipped"
+            }
+            return
+        }
         runCatching {
             val method = sessionClass.declaredMethods.firstOrNull {
                 it.name == "generateInfoInternal"
@@ -1200,6 +1251,9 @@ class HyperSystemUiModule : XposedModule() {
                     }
                     result
                 }
+            InstallerDiag.log(this, prefs) {
+                "hooked PackageInstallerSession.generateInfoInternal"
+            }
         }.onFailure { error ->
             HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook PackageInstallerSession.generateInfoInternal", error)
         }
@@ -1224,6 +1278,9 @@ class HyperSystemUiModule : XposedModule() {
                         result
                     }
                 }
+            InstallerDiag.log(this, prefs) {
+                "hooked ContextImpl.checkCallingOrSelfPermission"
+            }
         }.onFailure { error ->
             HookModuleLogger.log(this, Log.ERROR, TAG, "Could not hook ContextImpl.checkCallingOrSelfPermission", error)
         }

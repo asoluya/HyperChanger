@@ -22,8 +22,21 @@ internal object InstallerIntentAnalyzer {
     private const val ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL"
     private const val ACTION_CONFIRM_PERMISSIONS = "android.content.pm.action.CONFIRM_PERMISSIONS"
 
-    fun shouldRedirect(intent: Intent, settings: InstallerSettings): Boolean = runCatching {
-        if (intent.action !in allowedActions) return@runCatching false
+    /** Reason-coded outcome of [evaluate]; [shouldRedirect] is exactly `this == REDIRECT`. */
+    enum class Decision {
+        REDIRECT,
+        ACTION_NOT_ALLOWED,
+        NO_INSTALL_SIGNATURE,
+        COMPONENT_NOT_FORCED,
+        UNINSTALL_NOT_INTERCEPTED,
+        SESSION_NOT_INTERCEPTED,
+        EVALUATION_ERROR,
+    }
+
+    fun isAllowedAction(action: String?): Boolean = action in allowedActions
+
+    fun evaluate(intent: Intent, settings: InstallerSettings): Decision = runCatching {
+        if (intent.action !in allowedActions) return@runCatching Decision.ACTION_NOT_ALLOWED
 
         val forcedComponentPackages = settings.forcedInstallerComponents
             .mapNotNull {
@@ -31,22 +44,32 @@ internal object InstallerIntentAnalyzer {
             }
             .toSet()
 
-        val candidate = intent.takeIf {
-            mimeTypeFromIntent(it) || hasValidAction(it) || mimeTypeFromData(it)
-        }?.takeIf {
-            !hasSpecificComponent(it) || (it.component?.packageName in forcedComponentPackages)
-        } ?: return@runCatching false
+        val hasSignature = mimeTypeFromIntent(intent) || hasValidAction(intent) ||
+            mimeTypeFromData(intent)
+        if (!hasSignature) return@runCatching Decision.NO_INSTALL_SIGNATURE
+        if (hasSpecificComponent(intent) &&
+            intent.component?.packageName !in forcedComponentPackages
+        ) {
+            return@runCatching Decision.COMPONENT_NOT_FORCED
+        }
 
-        when (candidate.action) {
+        when (intent.action) {
             Intent.ACTION_DELETE,
-            Intent.ACTION_UNINSTALL_PACKAGE -> settings.interceptUninstall
+            Intent.ACTION_UNINSTALL_PACKAGE ->
+                if (settings.interceptUninstall) Decision.REDIRECT
+                else Decision.UNINSTALL_NOT_INTERCEPTED
 
             ACTION_CONFIRM_INSTALL,
-            ACTION_CONFIRM_PERMISSIONS -> settings.interceptSessionInstall
+            ACTION_CONFIRM_PERMISSIONS ->
+                if (settings.interceptSessionInstall) Decision.REDIRECT
+                else Decision.SESSION_NOT_INTERCEPTED
 
-            else -> true
+            else -> Decision.REDIRECT
         }
-    }.getOrDefault(false)
+    }.getOrDefault(Decision.EVALUATION_ERROR)
+
+    fun shouldRedirect(intent: Intent, settings: InstallerSettings): Boolean =
+        evaluate(intent, settings) == Decision.REDIRECT
 
     fun formatExtras(intent: Intent): String {
         return intent.extras?.let { bundle ->

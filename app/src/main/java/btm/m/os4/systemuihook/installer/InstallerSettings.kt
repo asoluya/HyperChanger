@@ -112,19 +112,22 @@ internal class InstallerSettingsStore(private val local: SharedPreferences) {
     private fun write(p: SharedPreferences) {
         val editor = p.edit()
         val value = settings
-        if (value.selectedInstallerPackage != null) {
-            editor.putString(InstallerKeys.SELECTED_INSTALLER_PACKAGE, value.selectedInstallerPackage)
-        } else {
-            editor.remove(InstallerKeys.SELECTED_INSTALLER_PACKAGE)
-        }
+        // The two package keys are never removed: a cleared selection is written as a
+        // blank string (readInstallerSettings maps blank back to null, and the preset
+        // format already uses "" for unset). Removing the key instead would let the
+        // sync merge refill it from the other side's stale copy on the next bind,
+        // resurrecting a selection the user had already cleared.
+        editor.putString(
+            InstallerKeys.SELECTED_INSTALLER_PACKAGE,
+            value.selectedInstallerPackage ?: "",
+        )
         editor.putStringSet(InstallerKeys.FORCED_INSTALLER_COMPONENTS, value.forcedInstallerComponents)
         editor.putBoolean(InstallerKeys.INTERCEPT_UNINSTALL, value.interceptUninstall)
         editor.putBoolean(InstallerKeys.FOLLOW_UNINSTALL_WITH_INSTALLER, value.followUninstallWithInstaller)
-        if (value.selectedUninstallerPackage != null) {
-            editor.putString(InstallerKeys.SELECTED_UNINSTALLER_PACKAGE, value.selectedUninstallerPackage)
-        } else {
-            editor.remove(InstallerKeys.SELECTED_UNINSTALLER_PACKAGE)
-        }
+        editor.putString(
+            InstallerKeys.SELECTED_UNINSTALLER_PACKAGE,
+            value.selectedUninstallerPackage ?: "",
+        )
         editor.putBoolean(InstallerKeys.INTERCEPT_SESSION_INSTALL, value.interceptSessionInstall)
         editor.putBoolean(InstallerKeys.FIX_PERMISSIONS, value.fixPermissions)
         editor.apply()
