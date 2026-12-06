@@ -207,6 +207,10 @@ public class LeicaUnlockHookRuntime extends XposedModule {
                 mediaEditorHooks.install(param.getDefaultClassLoader());
                 return;
             }
+            if (CameraModuleConfig.MEDIA_EDITOR_PACKAGE.equals(param.getPackageName())) {
+                btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.DEBUG, "HCGalleryDiag",
+                        "MediaEditor version gate rejected " + MediaEditorHooks.describe(param.getApplicationInfo()));
+            }
             if (pref(CameraModuleConfig.KEY_GALLERY_ALL_WATERMARKS, true)
                     || pref(CameraModuleConfig.KEY_GALLERY_PALETTE_UNLOCKED, false)) {
                 if (pref(CameraModuleConfig.KEY_GALLERY_ALL_WATERMARKS, true)) {
@@ -284,6 +288,10 @@ public class LeicaUnlockHookRuntime extends XposedModule {
                     mediaEditorHooks.install(classLoader);
                 }
                 return;
+            }
+            if (CameraModuleConfig.MEDIA_EDITOR_PACKAGE.equals(param.getPackageName())) {
+                btm.m.os4.systemuihook.HookModuleLogger.log(this, ModuleLog.DEBUG, "HCGalleryDiag",
+                        "MediaEditor version gate rejected " + MediaEditorHooks.describe(param.getApplicationInfo()));
             }
             if (pref(CameraModuleConfig.KEY_GALLERY_ALL_WATERMARKS, true)
                     || pref(CameraModuleConfig.KEY_GALLERY_PALETTE_UNLOCKED, false)) {

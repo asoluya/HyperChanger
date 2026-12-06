@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ComponentName
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,11 @@ internal class MediaEditorHooks(
         preferences()?.getBoolean(CameraModuleConfig.KEY_GALLERY_PALETTE_UNLOCKED, false) == true
 
     fun install(loader: ClassLoader) {
+        HookModuleLogger.log(
+            module, ModuleLog.DEBUG, DIAG_TAG,
+            "install: filters=${filtersEnabled()} watermarks=${watermarksEnabled()} " +
+                "aiAndPalette=${aiAndPaletteEnabled()} appearance=${preferences()?.readMediaEditorAppearance()}",
+        )
         appearance.install()
         if (filtersEnabled()) installFilters(loader)
         if (watermarksEnabled()) installWatermarks(loader)
@@ -281,6 +287,8 @@ internal class MediaEditorHooks(
 
     companion object {
         private const val TAG = "MediaEditor"
+        private const val DIAG_TAG = "HCGalleryDiag"
+        private const val SUPPORTED_VERSION_FAMILY = "2.10.43."
         private const val ASSISTANT_PERMISSION = "com.aios.osbot.permission.EXTERNAL_AGENT"
         private const val PHOTO_ACTION_PREFIX = "urn:aiot-spec-v3:com.mi.phones:action:[com.miui.mediaeditor/photo/"
         private val AI_MENU_PATHS = setOf(
@@ -312,14 +320,29 @@ internal class MediaEditorHooks(
         @JvmStatic
         fun matches(info: ApplicationInfo): Boolean {
             if (info.packageName != CameraModuleConfig.MEDIA_EDITOR_PACKAGE) return false
-            return runCatching {
-                val activityThread = Class.forName("android.app.ActivityThread")
-                val thread = activityThread.getMethod("currentActivityThread").invoke(null)
-                val context = activityThread.getMethod("getSystemContext").invoke(thread) as Context
-                val apk = context.packageManager.getPackageArchiveInfo(info.sourceDir, 0)
-                apk?.packageName == CameraModuleConfig.MEDIA_EDITOR_PACKAGE &&
-                    apk.versionName == "2.10.43.3.4" && apk.longVersionCode == 210994334L
-            }.getOrDefault(false)
+            val apk = archiveInfo(info) ?: return false
+            // Gate on the 2.10.43 family, not one exact build: 2.10.43.1.4
+            // (210994314) and 2.10.43.3.4 (210994334) ship the same feature set,
+            // and every obfuscated target is resolved per member at install
+            // time with its own failure isolation, so a renamed target on one
+            // build degrades to a skipped hook instead of disabling the group.
+            return apk.packageName == CameraModuleConfig.MEDIA_EDITOR_PACKAGE &&
+                apk.versionName?.startsWith(SUPPORTED_VERSION_FAMILY) == true
         }
+
+        /** Version evidence for the HCGalleryDiag gate line in the hosting runtime. */
+        @JvmStatic
+        fun describe(info: ApplicationInfo): String {
+            val apk = archiveInfo(info)
+            return "package=${info.packageName} versionName=${apk?.versionName} " +
+                "versionCode=${apk?.longVersionCode}"
+        }
+
+        private fun archiveInfo(info: ApplicationInfo): PackageInfo? = runCatching {
+            val activityThread = Class.forName("android.app.ActivityThread")
+            val thread = activityThread.getMethod("currentActivityThread").invoke(null)
+            val context = activityThread.getMethod("getSystemContext").invoke(thread) as Context
+            context.packageManager.getPackageArchiveInfo(info.sourceDir, 0)
+        }.getOrNull()
     }
 }
