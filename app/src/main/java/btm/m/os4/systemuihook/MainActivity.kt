@@ -16048,7 +16048,7 @@ private sealed interface UpdateState {
 }
 
 private fun fetchUpdateInfo(channel: String): UpdateInfo {
-    val url = if (channel == "github") "https://coldp.github.io/hyperchanger-updateinfo/update.json" else "https://gitee.com/btm_m/HyperChanger/raw/main/update.json"
+    val url = "https://raw.githubusercontent.com/asoluya/HyperChanger/main/update.json"
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 15_000
@@ -16271,7 +16271,7 @@ private fun Donate(back: () -> Unit) = AppPage(tr("\u6350\u8d60", "\u6350\u8d60"
     }
 }
 
-private const val CONTRIBUTORS_URL = "https://coldp.github.io/hyperchanger-updateinfo/contributors.json"
+private const val CONTRIBUTORS_URL = "https://raw.githubusercontent.com/asoluya/HyperChanger/main/contributors.json"
 
 private data class Contributor(
     val name: String,
