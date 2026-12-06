@@ -20,10 +20,10 @@ object HyperMusicCoverRuntimeBridge {
         context?.let { UnlockIslandRuntime.tr(it, key, fallback) } ?: fallback
 
     @Volatile internal var musicEnabled = false
+        private set
 
     /** Set while HyperSystemUiModule replays package dispatch for a hot-reload adoption. */
     @Volatile internal var hotReloadAdoptedNext = false
-        private set
     @Volatile internal var mediaMode = LOCKSCREEN_MEDIA_NOTIFICATION_DO_NOT_HIDE
         private set
     @Volatile private var autoCoverEntry = false
