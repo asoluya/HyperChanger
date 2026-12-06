@@ -5343,6 +5343,15 @@ class HyperSystemUiModule : XposedModule() {
     private var iosNotificationClockGlassRuntime: btm.m.os4.systemuihook.newnotificationcenter.IosNotificationClockGlassRuntime? = null
     private var classicCcShadeRuntime: ClassicControlCenterRuntimeSettings? = null
     private var volumeGlassRuntime: VolumePanelGlassRuntimeSettings? = null
+
+    // P1: dimension hot-path state. The layout snapshot is read once at
+    // install time and kept fresh by a preference listener, so the
+    // Resources.getDimension* interceptors never re-read the layout keys.
+    @Volatile private var dimensionLayoutSnapshot: VolumePanelLayoutSettings? = null
+    private var dimensionLayoutListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private val dimensionNameById = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val dimensionResolvedResources =
+        Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Resources, Boolean>()))
     private var controlCenterRadiusRuntime: ControlCenterRadiusRuntimeSettings? = null
     private val volumeGlobalRecipes = WeakHashMap<View, SoftGlassRecipeCache>()
     private val volumeResourceNames = WeakHashMap<View, Pair<Int, String>>()
@@ -11979,6 +11988,16 @@ class HyperSystemUiModule : XposedModule() {
     }
 
     private fun installDimensionHooks(preferences: SharedPreferences) {
+        if (dimensionLayoutSnapshot == null) {
+            dimensionLayoutSnapshot = VolumePanelLayoutPreferences.read(preferences)
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == null || key.startsWith("volume_panel_layout_")) {
+                    dimensionLayoutSnapshot = VolumePanelLayoutPreferences.read(preferences)
+                }
+            }
+            dimensionLayoutListener = listener
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+        }
         hook(Resources::class.java.getMethod("getDimension", Int::class.javaPrimitiveType))
             .setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("resource-dimension")
@@ -13290,18 +13309,48 @@ class HyperSystemUiModule : XposedModule() {
         resourceId: Int,
         original: Float,
         preferences: SharedPreferences,
-    ): Float = replacementDp(resources.entryName(resourceId), original / resources.displayMetrics.density, preferences)
-        ?.let { it * resources.displayMetrics.density }
-        ?: original
+    ): Float {
+        val name = dimensionTargetName(resources, resourceId) ?: return original
+        return replacementDp(name, original / resources.displayMetrics.density, preferences)
+            ?.let { it * resources.displayMetrics.density }
+            ?: original
+    }
 
     private fun replaceDimensionPixelIfNeeded(
         resources: Resources,
         resourceId: Int,
         original: Int,
         preferences: SharedPreferences,
-    ): Int = replacementDp(resources.entryName(resourceId), original / resources.displayMetrics.density, preferences)
-        ?.let { (it * resources.displayMetrics.density + 0.5f).toInt() }
-        ?: original
+    ): Int {
+        val name = dimensionTargetName(resources, resourceId) ?: return original
+        return replacementDp(name, original / resources.displayMetrics.density, preferences)
+            ?.let { (it * resources.displayMetrics.density + 0.5f).toInt() }
+            ?: original
+    }
+
+    /**
+     * Maps a resource ID to its entry name only for the dimensions
+     * [replacementDp] can actually replace. Target IDs are resolved once
+     * per Resources instance through getIdentifier, so the dimension hot
+     * path never pays for getResourceEntryName on unrelated dimensions.
+     */
+    private fun dimensionTargetName(resources: Resources, resourceId: Int): String? {
+        dimensionNameById[resourceId]?.let { return it }
+        resolveDimensionTargetIds(resources)
+        return dimensionNameById[resourceId]
+    }
+
+    private fun resolveDimensionTargetIds(resources: Resources) {
+        if (!dimensionResolvedResources.add(resources)) return
+        synchronized(dimensionNameById) {
+            DIMENSION_TARGET_NAMES.forEach { name ->
+                DIMENSION_TARGET_PACKAGES.forEach { pkg ->
+                    val id = runCatching { resources.getIdentifier(name, "dimen", pkg) }.getOrDefault(0)
+                    if (id != 0) dimensionNameById.putIfAbsent(id, name)
+                }
+            }
+        }
+    }
 
     private fun replacementDp(name: String?, originalDp: Float, preferences: SharedPreferences): Float? {
         val section = when (name) {
@@ -13312,7 +13361,8 @@ class HyperSystemUiModule : XposedModule() {
             else -> null
         }
         if (section != null && !ModuleSafetyRuntime.allows(section)) return null
-        val layout = volumeGlassRuntime?.layout ?: VolumePanelLayoutPreferences.read(preferences)
+        val layout = volumeGlassRuntime?.layout ?: dimensionLayoutSnapshot
+            ?: VolumePanelLayoutPreferences.read(preferences)
         volumePanelLayoutDimensionDp(name, originalDp, layout)?.let { return it }
         if (!preferences.getBoolean(KEY_VOLUME_PANEL_MATERIAL_ENABLED, true) &&
             name in VOLUME_PANEL_MATERIAL_DIMENSION_NAMES
@@ -13402,10 +13452,6 @@ class HyperSystemUiModule : XposedModule() {
             view.invalidateOutline()
         }
     }
-
-    private fun Resources.entryName(resourceId: Int): String? = runCatching {
-        getResourceEntryName(resourceId)
-    }.getOrNull()
 
     private fun dpToPixels(view: View, value: Float): Float =
         value.coerceIn(0f, 60f) * view.resources.displayMetrics.density
@@ -13877,6 +13923,35 @@ class HyperSystemUiModule : XposedModule() {
             "volume_dialog_background_surface_blur_radius",
         )
         private const val KEY_VOLUME_PANEL_MATERIAL_ENABLED = "volume_panel_material_enabled"
+        // Every dimension name replacementDp / volumePanelLayoutDimensionDp
+        // can replace; IDs for these are resolved once per Resources object.
+        private val DIMENSION_TARGET_NAMES = listOf(
+            "volume_dialog_background_blur_radius",
+            "volume_dialog_background_surface_blur_radius",
+            "big_island_min_width",
+            "small_island_width",
+            "island_space",
+            "notification_item_bg_radius",
+            "status_bar_clock_size_new",
+            "status_bar_padding_end",
+            "status_bar_padding_start",
+            "status_bar_height",
+            "status_bar_padding_top",
+            "miui_volume_column_width",
+            "flip_tiny_miui_volume_column_width",
+            "o3_miui_ringer_btn_width",
+            "miui_volume_column_height",
+            "flip_tiny_miui_volume_column_height",
+            "o3_miui_volume_radius",
+            "o3_miui_tiny_volume_radius",
+            "miui_volume_bg_radius",
+            "o3_miui_volume_bg_radius",
+            "miui_volume_bg_radius_expanded",
+            "miui_volume_blur_bg_radius",
+            "volume_dialog_background_corner_radius",
+            "volume_dialog_background_square_corner_radius",
+        )
+        private val DIMENSION_TARGET_PACKAGES = listOf(SYSTEM_UI, SYSTEM_UI_PLUGIN, "android")
         private const val KEY_DEVICE_CENTER_RADIUS_ENABLED = "device_center_radius_enabled"
         private const val KEY_DEVICE_CENTER_RADIUS = "device_center_radius"
         private const val KEY_REMOVE_DEPTH_IMAGE_LIMIT = "remove_depth_image_limit"
