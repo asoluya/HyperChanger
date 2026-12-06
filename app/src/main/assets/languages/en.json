@@ -3,6 +3,9 @@
   "creator": "btm_m",
   "locale": "en",
   "strings": {
+    "NFC 服务": "NFC Service",
+    "禁用 NFC 提示音": "Disable NFC notification sound",
+    "允许息屏时识别": "Allow recognition when screen is off",
     "手机管家": "Security Center",
     "禁用对应用的自动检查": "Disable auto check for apps",
     "精简手机管家首页": "Simplify the Security home screen",
