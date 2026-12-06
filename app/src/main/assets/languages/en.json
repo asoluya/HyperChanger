@@ -3,6 +3,9 @@
   "creator": "btm_m",
   "locale": "en",
   "strings": {
+    "钱包": "Wallet",
+    "移除开屏广告": "Remove Splash Ad",
+    "跳过启动页，拦截广告请求": "Skip the Splash Screen and Block Ad Requests",
     "NFC 服务": "NFC Service",
     "禁用 NFC 提示音": "Disable NFC notification sound",
     "允许息屏时识别": "Allow recognition when screen is off",
