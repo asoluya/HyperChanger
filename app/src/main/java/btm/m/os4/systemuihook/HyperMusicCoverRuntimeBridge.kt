@@ -133,6 +133,7 @@ object HyperMusicCoverRuntimeBridge {
 
     @JvmStatic fun onWallpaperReady(appContext: Context) {
         HmcConflictMonitor.startNow(appContext) {
+            HmcConflictMonitor.setLocalFeaturesActive(coverAllowed())
             btm.m.os4.systemuihook.hypermusiccover.next.WallpaperProbe.hostPolicyChanged(coverAllowed())
         }
     }
@@ -150,6 +151,7 @@ object HyperMusicCoverRuntimeBridge {
     private fun applySettings() {
         val prefs = preferences ?: return
         if (wallpaperProcess) {
+            HmcConflictMonitor.setLocalFeaturesActive(coverAllowed())
             btm.m.os4.systemuihook.hypermusiccover.next.WallpaperProbe.hostPolicyChanged(coverAllowed())
             return
         }
@@ -165,6 +167,7 @@ object HyperMusicCoverRuntimeBridge {
         val lyrics = lyricsAllowed()
         val island = capsuleAllowed() &&
             ModuleSafetyRuntime.allows(SafetySection.ISLAND)
+        HmcConflictMonitor.setLocalFeaturesActive(music || lyrics || island)
         val mode = if (prefs.contains(KEY_LOCKSCREEN_MINI_PLAYER_MEDIA_NOTIFICATION_MODE))
             prefs.getInt(KEY_LOCKSCREEN_MINI_PLAYER_MEDIA_NOTIFICATION_MODE, 0).coerceIn(0, 2)
         else if (prefs.getBoolean(KEY_LOCKSCREEN_MINI_PLAYER_HIDE_MEDIA_NOTIFICATION, false))

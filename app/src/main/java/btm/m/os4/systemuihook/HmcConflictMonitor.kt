@@ -14,18 +14,58 @@ import org.json.JSONObject
 /** Runs outside the media gates so detection also works when every local feature is off. */
 object HmcConflictMonitor {
     internal const val STATUS_ACTION = "btm.m.os4.systemuihook.MUSIC_OWNERSHIP"
+    private const val POLL_INTERVAL_FAST_MS = 2500L
+    private const val POLL_INTERVAL_LONG_MS = 30_000L
+    private const val STABLE_POLLS_BEFORE_BACKOFF = 4
     @Volatile internal var policy = MusicLockscreenPolicy()
         private set
     private var context: Context? = null
     private var systemUi = false
     private var installed = false
     private var querying = false
+    @Volatile private var localFeaturesActive = false
+    @Volatile private var stablePolls = 0
     private val handler = Handler(Looper.getMainLooper())
     private var changed: (() -> Unit)? = null
     private val poll = object : Runnable {
         override fun run() {
             context?.let(::query)
-            handler.postDelayed(this, 2500L)
+            handler.postDelayed(this, nextPollDelay())
+        }
+    }
+
+    /**
+     * The ordered-broadcast poll stays fast while the ownership state is
+     * unconfirmed, while any conflict is present, or while a local music
+     * feature needs low-latency yield decisions. Once the state is checked,
+     * conflict-free and no local feature is active, back off so the host
+     * processes stop waking every few seconds. The poll itself is never
+     * removed: conflict detection depends on it.
+     */
+    private fun nextPollDelay(): Long {
+        val conflict = policy.coverConflict || policy.lyricsConflict || policy.capsuleConflict
+        if (conflict || !policy.checked || localFeaturesActive) {
+            stablePolls = 0
+            return POLL_INTERVAL_FAST_MS
+        }
+        stablePolls += 1
+        return if (stablePolls >= STABLE_POLLS_BEFORE_BACKOFF) POLL_INTERVAL_LONG_MS else POLL_INTERVAL_FAST_MS
+    }
+
+    /**
+     * Called by the runtime bridge whenever the local music-cover features
+     * turn on or off. Becoming active re-checks ownership on the fast
+     * cadence again, starting immediately.
+     */
+    fun setLocalFeaturesActive(active: Boolean) {
+        val wasActive = localFeaturesActive
+        localFeaturesActive = active
+        if (active && !wasActive) {
+            stablePolls = 0
+            if (context != null) {
+                handler.removeCallbacks(poll)
+                handler.postDelayed(poll, POLL_INTERVAL_FAST_MS)
+            }
         }
     }
 
