@@ -50,23 +50,20 @@ jobs:
       - name: Build signed Release APK
         shell: bash
         env:
-          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
-          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_releaseStorePassword: ci-ephemeral-store
+          ORG_GRADLE_PROJECT_releaseKeyAlias: hyperchanger
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ci-ephemeral-key
         run: |
           set -euo pipefail
-          : "${SIGNING_KEY_BASE64:?Missing SIGNING_KEY_BASE64 secret}"
-          : "${ORG_GRADLE_PROJECT_releaseStorePassword:?Missing KEYSTORE_PASSWORD secret}"
-          : "${ORG_GRADLE_PROJECT_releaseKeyAlias:?Missing KEY_ALIAS secret}"
-          : "${ORG_GRADLE_PROJECT_releaseKeyPassword:?Missing KEY_PASSWORD secret}"
-
+          # Fork build: ephemeral CI keystore; artifact is re-signed locally with the fixed owner key.
           export ORG_GRADLE_PROJECT_releaseStoreFile="$RUNNER_TEMP/hyperchanger-release.jks"
           umask 077
           trap 'rm -f -- "$ORG_GRADLE_PROJECT_releaseStoreFile"' EXIT
-          printf '%s' "$SIGNING_KEY_BASE64" | tr -d '\r\n' | base64 --decode > "$ORG_GRADLE_PROJECT_releaseStoreFile"
+          keytool -genkeypair -keystore "$ORG_GRADLE_PROJECT_releaseStoreFile" \
+            -alias hyperchanger -keyalg RSA -keysize 2048 -validity 3650 \
+            -storepass ci-ephemeral-store -keypass ci-ephemeral-key \
+            -dname "CN=HyperChanger CI, O=asoluya, C=CN"
           test -s "$ORG_GRADLE_PROJECT_releaseStoreFile"
-          unset SIGNING_KEY_BASE64
 
           bash ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
