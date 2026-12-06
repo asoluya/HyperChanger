@@ -7,6 +7,8 @@ import btm.m.os4.systemuihook.joyose.JoyoseSettings
 import btm.m.os4.systemuihook.joyose.JoyoseSettingsStore
 import btm.m.os4.systemuihook.privacy.PrivacyGuardPage
 import btm.m.os4.systemuihook.nfc.NfcPage
+import btm.m.os4.systemuihook.incallui.InCallUiPage
+import btm.m.os4.systemuihook.mms.MmsPage
 import btm.m.os4.systemuihook.wallet.WalletPage
 import btm.m.os4.systemuihook.installer.InstallerPage
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherPage
@@ -350,7 +352,7 @@ private fun defaultModulePresetFileName(): String {
 }
 
 private enum class PageId {
-    MODULE_SAFETY, MODULE_LOGS, ENVIRONMENT_DETECTION, SECURITY_CENTER_OTHER, NFC_SERVICE, WALLET, INSTALLER,
+    MODULE_SAFETY, MODULE_LOGS, ENVIRONMENT_DETECTION, SECURITY_CENTER_OTHER, NFC_SERVICE, WALLET, INSTALLER, INCALLUI, MMS,
     SHADE,
     SHADE_SOFT_GLASS,
     SHADE_CLEAR_FROST,
@@ -552,6 +554,8 @@ private fun categoryIconResource(page: PageId?): Int? = when (page) {
     PageId.SECURITY_CENTER_OTHER,
     PageId.NFC_SERVICE,
     PageId.WALLET,
+    PageId.INCALLUI,
+    PageId.MMS,
     PageId.CLOUD_CONTROL,
     PageId.PRIVACY_GUARD -> R.drawable.hc_home_other
     else -> null
@@ -879,6 +883,8 @@ private fun categoryDeepSearchItems(): List<CategorySearchItem> {
         entry("环境检测", "环境检测", PageId.ENVIRONMENT_DETECTION, ScopeApplication.SECURITY_CENTER),
         entry("手机管家", "手机管家", PageId.SECURITY_CENTER_OTHER, ScopeApplication.SECURITY_CENTER),
         entry("NFC 服务", "NFC 服务", PageId.NFC_SERVICE, ScopeApplication.NFC),
+        entry("电话", "电话", PageId.INCALLUI, ScopeApplication.INCALLUI),
+        entry("短信", "短信", PageId.MMS, ScopeApplication.MMS),
         entry("钱包", "钱包", PageId.WALLET, ScopeApplication.XIAOMI_WALLET),
         entry("安装器", "安装器", PageId.INSTALLER),
         entry("cloudControlTitle", "云控", PageId.CLOUD_CONTROL, ScopeApplication.SECURITY_CENTER),
@@ -1006,6 +1012,8 @@ private fun categorySearchKeywords(page: PageId?): String = when (page) {
     PageId.SECURITY_CENTER_OTHER -> "手机管家 安全中心 security center securitycenter usb sim 晕车 倒计时"
     PageId.NFC_SERVICE -> "NFC 服务 nfc 提示音 息屏 识别 sound screen off"
     PageId.WALLET -> "钱包 开屏 广告 wallet splash ad"
+    PageId.INCALLUI -> "电话 彩铃 浮动通知 接听 全屏 phone call crbt headup answer fullscreen"
+    PageId.MMS -> "短信 推广 诈骗 风险提示 境外 新设备 验证码 剪贴板 mms sms ad fraud risk verification code clipboard"
     PageId.INSTALLER -> "安装器 安装 卸载 重定向 会话 installer install uninstall redirect session inxlocker"
     PageId.FRAMEWORK_CORE_PATCH -> "包管理服务 核心破解 签名 降级 corepatch core patch signature downgrade"
     PageId.CLOUD_CONTROL -> "云控 cloud control"
@@ -3172,6 +3180,14 @@ private fun OtherSectionPage(
                 SharedViewArrowPreference(
                     title = tr("钱包", "钱包"),
                     onClick = { open(PageId.WALLET) },
+                )
+                SharedViewArrowPreference(
+                    title = tr("电话", "电话"),
+                    onClick = { open(PageId.INCALLUI) },
+                )
+                SharedViewArrowPreference(
+                    title = tr("短信", "短信"),
+                    onClick = { open(PageId.MMS) },
                 )
                 SharedViewArrowPreference(
                     title = tr("cloudControlTitle", "云控"),
@@ -7005,6 +7021,8 @@ private fun Detail(
         PageId.ENVIRONMENT_DETECTION -> EnvironmentDetectionPage(back)
         PageId.SECURITY_CENTER_OTHER -> SecurityCenterOtherPage(back)
         PageId.NFC_SERVICE -> NfcPage(back)
+        PageId.INCALLUI -> InCallUiPage(back)
+        PageId.MMS -> MmsPage(back)
         PageId.WALLET -> WalletPage(back)
         PageId.INSTALLER -> InstallerPage(back)
         PageId.CLOUD_CONTROL -> CloudControlPage(back)

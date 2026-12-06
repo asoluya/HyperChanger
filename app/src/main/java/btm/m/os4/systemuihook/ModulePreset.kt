@@ -5,6 +5,8 @@ package btm.m.os4.systemuihook
 import android.content.Context
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationExpansionPreset
 import btm.m.os4.systemuihook.nfc.completeNfcPreset
+import btm.m.os4.systemuihook.incallui.completeInCallUiPreset
+import btm.m.os4.systemuihook.mms.completeMmsPreset
 import btm.m.os4.systemuihook.wallet.completeWalletPreset
 import btm.m.os4.systemuihook.installer.completeInstallerPreset
 import btm.m.os4.systemuihook.securitycenter.completeSecurityCenterOtherPreset
@@ -146,6 +148,8 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeInCallUiPreset(values)
+                completeMmsPreset(values)
                 completeWalletPreset(values)
                 completeInstallerPreset(values)
                 completeCorePatchPreset(values)
@@ -286,6 +290,8 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeInCallUiPreset(values)
+                completeMmsPreset(values)
                 completeWalletPreset(values)
                 completeInstallerPreset(values)
                 completeCorePatchPreset(values)
@@ -431,6 +437,8 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeInCallUiPreset(values)
+                completeMmsPreset(values)
                 completeWalletPreset(values)
                 completeInstallerPreset(values)
                 completeCorePatchPreset(values)
