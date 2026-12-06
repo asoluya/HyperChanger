@@ -5,6 +5,7 @@ package btm.m.os4.systemuihook
 import android.content.Context
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationExpansionPreset
 import btm.m.os4.systemuihook.nfc.completeNfcPreset
+import btm.m.os4.systemuihook.wallet.completeWalletPreset
 import btm.m.os4.systemuihook.securitycenter.completeSecurityCenterOtherPreset
 import btm.m.os4.systemuihook.framework.completeCorePatchPreset
 import btm.m.os4.systemuihook.newnotificationcenter.completeIosNotificationWidgetPreset
@@ -144,6 +145,7 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeWalletPreset(values)
                 completeCorePatchPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)
@@ -282,6 +284,7 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeWalletPreset(values)
                 completeCorePatchPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)
@@ -425,6 +428,7 @@ object ModulePresetCodec {
                 completePowerBatteryPreset(values)
                 completeSecurityCenterOtherPreset(values)
                 completeNfcPreset(values)
+                completeWalletPreset(values)
                 completeCorePatchPreset(values)
                 completeGmsUnlockPreset(values)
                 completeGmsQuickShareIslandPreset(values)

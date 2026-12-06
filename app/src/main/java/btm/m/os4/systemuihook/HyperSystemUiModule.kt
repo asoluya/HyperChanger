@@ -8,6 +8,7 @@ import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOTED_DIAGNOSTI
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
 import btm.m.os4.systemuihook.nfc.NfcHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
+import btm.m.os4.systemuihook.wallet.WalletHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterRootDiagnostics
 
 import btm.m.os4.systemuihook.framework.readCorePatchSettings
@@ -2153,6 +2154,11 @@ class HyperSystemUiModule : XposedModule() {
                     othersHooks.installMiWalletCardHooks(param.defaultClassLoader, getRemotePreferences(MiSmartCardSettings.REMOTE_GROUP))
                 }.onFailure { error ->
                     HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install Xiaomi Wallet card hooks", error)
+                }
+                runCatching {
+                    WalletHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+                }.onFailure { error ->
+                    HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install Wallet hooks", error)
                 }
             }
             return
