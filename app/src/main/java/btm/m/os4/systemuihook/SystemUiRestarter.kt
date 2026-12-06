@@ -162,6 +162,7 @@ enum class ScopeApplication(val title: String, val packageName: String) {
     ALIPAY("支付宝", "com.eg.android.AlipayGphone"),
     CONTACTS_DIALER("拨号与通话", "com.android.contacts"),
     SECURITY_CENTER("安全服务", "com.miui.securitycenter"),
+    NFC("NFC 服务", "com.android.nfc"),
     PORTAL("传送门", "com.miui.contentextension"),
     SOUND_EFFECT("音质音效", "com.miui.misound"),
     MI_SETTINGS("小米设置", "com.xiaomi.misettings"),

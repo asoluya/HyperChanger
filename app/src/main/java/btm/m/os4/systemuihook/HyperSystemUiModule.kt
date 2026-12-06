@@ -6,6 +6,7 @@ import btm.m.os4.systemuihook.trustservice.KEY_TRUSTSERVICE_DIAGNOSTICS
 import btm.m.os4.systemuihook.trustservice.TrustServiceDiagnostics
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOTED_DIAGNOSTICS
 import btm.m.os4.systemuihook.securitycenter.KEY_SECURITYCENTER_ROOT_DIAGNOSTICS
+import btm.m.os4.systemuihook.nfc.NfcHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterOtherHooks
 import btm.m.os4.systemuihook.securitycenter.SecurityCenterRootDiagnostics
 
@@ -2033,6 +2034,13 @@ class HyperSystemUiModule : XposedModule() {
             runCatching {
                 SecurityCenterOtherHooks(this).install(param, preferences)
             }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install Security Center other hooks", error) }
+            return
+        }
+        if (param.packageName == "com.android.nfc") {
+            if (!runCatching { android.app.Application.getProcessName() == param.packageName }.getOrDefault(false)) return
+            runCatching {
+                NfcHooks(this).install(param, getRemotePreferences(REMOTE_PREFERENCE_GROUP))
+            }.onFailure { error -> HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install NFC hooks", error) }
             return
         }
         if (param.packageName == "com.android.systemui") {
