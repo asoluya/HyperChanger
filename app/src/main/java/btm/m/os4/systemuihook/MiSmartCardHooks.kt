@@ -77,6 +77,7 @@ internal class MiSmartCardHooks(
             val setRadius = runCatching { itemClass.getMethod("setRadius", Int::class.javaPrimitiveType) }.getOrNull()
             hookDeoptimized(setData)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:wallet-set-data:${setData.toGenericString()}")
                 .intercept { chain ->
                     val result = chain.proceed()
                     runCatching {
@@ -171,6 +172,7 @@ internal class MiSmartCardHooks(
             )
             hookDeoptimized(callMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:card-query:${callMethod.toGenericString()}")
                 .intercept { chain ->
                     val method = chain.getArg(0) as? String
                     if (method != MI_SMART_CARD_QUERY_METHOD) {
@@ -231,6 +233,7 @@ internal class MiSmartCardHooks(
 
         hookDeoptimized(bindMethod)
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+            .setId("hyperchanger:mi-smart-card:slide-bind:${bindMethod.toGenericString()}")
             .intercept { chain ->
                 val result = chain.proceed()
                 runCatching {
@@ -281,6 +284,7 @@ internal class MiSmartCardHooks(
             val setForegroundMethod = slideClass.getDeclaredMethod("setForeground", Drawable::class.java)
             hookDeoptimized(setForegroundMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:slide-foreground:${setForegroundMethod.toGenericString()}")
                 .intercept { chain ->
                     val view = chain.thisObject as? View
                     if (view != null && customSlideViews[view] == true) {
@@ -312,6 +316,7 @@ internal class MiSmartCardHooks(
             val itemViewField = findFieldByType(holderClass, View::class.java, "f4119a")
             hookDeoptimized(bindMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:list-bind:${bindMethod.toGenericString()}")
                 .intercept { chain ->
                     val result = chain.proceed()
                     runCatching {
@@ -345,6 +350,7 @@ internal class MiSmartCardHooks(
                 ?.apply { isAccessible = true }
             hookDeoptimized(bindMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:list-bind-alt:${bindMethod.toGenericString()}")
                 .intercept { chain ->
                     val result = chain.proceed()
                     runCatching {
@@ -375,6 +381,7 @@ internal class MiSmartCardHooks(
                 ?.apply { isAccessible = true }
             hookDeoptimized(stackMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:list-stack:${stackMethod.toGenericString()}")
                 .intercept { chain ->
                     val result = chain.proceed()
                     runCatching {
@@ -412,6 +419,7 @@ internal class MiSmartCardHooks(
             val imageField = runCatching { activityClass.getDeclaredField("B").apply { isAccessible = true } }.getOrNull()
             hookDeoptimized(updateMethod)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setId("hyperchanger:mi-smart-card:list-update:${updateMethod.toGenericString()}")
                 .intercept { chain ->
                     val result = chain.proceed()
                     runCatching {

@@ -35,7 +35,7 @@ internal class LockscreenFaceUnlockHook(private val module: XposedModule) {
         listOf("com.android.systemui.SystemUIApplication", "android.app.Application").forEach { name ->
             runCatching {
                 loader.loadClass(name).declaredMethods.filter { it.name == "onCreate" && it.parameterCount == 0 }.forEach { method ->
-                    module.hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept { chain ->
+                    module.hook(method).setId("hyperchanger:lockscreen-face-unlock:on-create:${method.toGenericString()}").setExceptionMode(ExceptionMode.PROTECTIVE).intercept { chain ->
                         val result = chain.proceed()
                         (chain.thisObject as? Application)?.let(::initialize)
                         result

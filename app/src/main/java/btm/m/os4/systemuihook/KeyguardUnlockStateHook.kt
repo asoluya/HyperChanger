@@ -91,7 +91,7 @@ internal class KeyguardUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:keyguard-unlock-state:face-expand:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     val picInfo = runCatching {
                         clazz.getMethod("getPicInfo").invoke(chain.thisObject)
@@ -165,7 +165,7 @@ internal class KeyguardUnlockStateHook(private val module: XposedModule) {
             if (!hookedMethods.add(method)) return
         }
         method.isAccessible = true
-        module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+        module.hook(method).setId("hyperchanger:keyguard-unlock-state:method:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
             val context = clazz.classLoader?.let(UnlockIslandRuntime::getContext)
             if (before) context?.let { callback(it, chain.args) }
             val result = chain.proceed()

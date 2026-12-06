@@ -39,7 +39,7 @@ internal class LockscreenFaceUnlockUiHook(private val module: XposedModule) {
         }
 
         visibilityMethod.isAccessible = true
-        module.hook(visibilityMethod).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+        module.hook(visibilityMethod).setId("hyperchanger:lockscreen-face-unlock-ui:visibility:${visibilityMethod.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
             val requestedVisibility = chain.args[0] as? Int
             val result = chain.proceed()
             if (
@@ -58,7 +58,7 @@ internal class LockscreenFaceUnlockUiHook(private val module: XposedModule) {
                 Boolean::class.javaPrimitiveType!!,
             )
             markMethod.isAccessible = true
-            module.hook(markMethod).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+            module.hook(markMethod).setId("hyperchanger:lockscreen-face-unlock-ui:mark:${markMethod.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                 val result = chain.proceed()
                 if (chain.args[0] == true) {
                     (chain.thisObject as? View)?.visibility = View.GONE

@@ -144,7 +144,7 @@ internal class FaceUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:face-unlock-state:repository-error:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     val errorCode = chain.args.firstOrNull { it is Int } as? Int
                     val state = when (errorCode) {
@@ -221,7 +221,7 @@ internal class FaceUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:face-unlock-state:methods:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val dispatchBeforeProceed =
                         state == FaceUnlockFocusController.FaceState.SUCCESS ||
                             method.name in sessionStartMethods
@@ -264,7 +264,7 @@ internal class FaceUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:face-unlock-state:face-methods:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     if (isFaceCallback(
                             chain.args,
@@ -286,7 +286,7 @@ internal class FaceUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:face-unlock-state:running-state:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     when (chain.args.firstOrNull { it is Int } as? Int) {
                         FACE_RUNNING_STATE_STOPPED -> dispatch(
@@ -320,7 +320,7 @@ internal class FaceUnlockStateHook(private val module: XposedModule) {
                     if (!hookedMethods.add(method)) return@forEach
                 }
                 method.isAccessible = true
-                module.hook(method).setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                module.hook(method).setId("hyperchanger:face-unlock-state:error:${method.toGenericString()}").setExceptionMode(io.github.libxposed.api.XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     if (!isFaceCallback(chain.args) && !isFaceAuthenticationCallback(clazz)) {
                         return@intercept result
