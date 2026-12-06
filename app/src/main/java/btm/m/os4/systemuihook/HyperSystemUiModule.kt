@@ -5244,13 +5244,17 @@ class HyperSystemUiModule : XposedModule() {
      */
     private fun ensureClassDiscoveryHook() {
         if (classDiscoveryHookInstalled) return
+        // The two-arg loadClass is protected, so getMethod cannot resolve it;
+        // use getDeclaredMethod like the original code did. The two hooks are
+        // installed independently so a failure in the supplementary resolve
+        // hook never takes the primary String-overload hook down with it.
         runCatching {
-            val resolveLoad = ClassLoader::class.java.getMethod(
+            val resolveLoad = ClassLoader::class.java.getDeclaredMethod(
                 "loadClass",
                 String::class.java,
                 Boolean::class.javaPrimitiveType,
             )
-            val stringLoad = ClassLoader::class.java.getMethod("loadClass", String::class.java)
+            resolveLoad.isAccessible = true
             hook(resolveLoad)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("merged-class-discovery:resolve")
@@ -5259,6 +5263,11 @@ class HyperSystemUiModule : XposedModule() {
                     dispatchLoadedClass(loadedClass, includeInstallers = false)
                     loadedClass
                 }
+        }.onFailure { error ->
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install merged class discovery resolve hook", error)
+        }
+        runCatching {
+            val stringLoad = ClassLoader::class.java.getMethod("loadClass", String::class.java)
             hook(stringLoad)
                 .setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("merged-class-discovery")
@@ -5269,7 +5278,7 @@ class HyperSystemUiModule : XposedModule() {
                 }
             classDiscoveryHookInstalled = true
         }.onFailure { error ->
-            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install merged class discovery hooks", error)
+            btm.m.os4.systemuihook.HookModuleLogger.log(this, Log.ERROR, TAG, "Could not install merged class discovery hook", error)
         }
     }
 
