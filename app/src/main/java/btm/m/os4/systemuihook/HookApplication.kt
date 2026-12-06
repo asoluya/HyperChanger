@@ -3,6 +3,7 @@
 package btm.m.os4.systemuihook
 
 import android.app.Application
+import btm.m.os4.systemuihook.installer.InstallerSettingsStore
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +71,8 @@ class HookApplication : Application(), XposedServiceHelper.OnServiceListener {
                 .onFailure { ModuleLog.w("HotReload", "Could not sync hot reload setting", it) }
             runCatching { ModuleSafetySettingsStore(this).syncRemote(service) }
                 .onFailure { ModuleLog.w("ModuleSafety", "Could not sync safety settings", it) }
+            runCatching { InstallerSettingsStore(this).syncRemote(service) }
+                .onFailure { ModuleLog.w("Installer", "Could not sync installer settings", it) }
             runCatching { CustomDepthWallpaperSettingsStore(this).syncRemote(service) }
                 .onFailure { ModuleLog.w("CustomDepthWallpaper", "Could not sync custom depth wallpaper settings", it) }
             runCatching { HyperMusicCoverSettingsStore(this).syncRemote(service) }
